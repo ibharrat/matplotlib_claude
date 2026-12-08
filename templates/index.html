@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plot Studio</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot"></span>Plot Studio</div>
+    <span class="tag">X / Y</span>
+  </header>
+
+  <main class="layout">
+    <aside class="panel controls">
+      <section>
+        <h2>Labels</h2>
+        <label class="field">
+          <span>Title</span>
+          <input id="title" type="text" value="My first plot" placeholder="Chart title">
+        </label>
+        <div class="row-2">
+          <label class="field">
+            <span>X axis</span>
+            <input id="xLabel" type="text" value="x" placeholder="X label">
+          </label>
+          <label class="field">
+            <span>Y axis</span>
+            <input id="yLabel" type="text" value="y" placeholder="Y label">
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Style</h2>
+        <div class="segmented" role="radiogroup" aria-label="Plot type">
+          {% for chart in charts %}
+          <button type="button" data-kind="{{ chart.key }}" title="{{ chart.library }}"
+                  class="{{ 'active' if loop.first }}" role="radio"
+                  aria-checked="{{ 'true' if loop.first else 'false' }}">{{ chart.label }}</button>
+          {% endfor %}
+        </div>
+        <div class="swatches" role="radiogroup" aria-label="Color">
+          {% for name, hex in palette.items() %}
+          <button type="button" class="swatch{% if loop.first %} active{% endif %}"
+                  data-color="{{ name }}" style="--c: {{ hex }}"
+                  title="{{ name|capitalize }}" aria-label="{{ name }}" role="radio"
+                  aria-checked="{{ 'true' if loop.first else 'false' }}"></button>
+          {% endfor %}
+        </div>
+      </section>
+
+      <section class="data-section">
+        <div class="section-head">
+          <h2>Data</h2>
+          <span id="count" class="muted"></span>
+        </div>
+        <div class="table-head"><span>#</span><span>X</span><span>Y</span><span></span></div>
+        <div id="rows" class="rows"></div>
+        <div class="actions">
+          <button type="button" id="addRow" class="btn">+ Add point</button>
+          <button type="button" id="clearRows" class="btn ghost">Clear</button>
+        </div>
+      </section>
+    </aside>
+
+    <section class="panel stage">
+      <div id="chart" class="chart" aria-live="polite"></div>
+      <div id="error" class="error" hidden></div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
