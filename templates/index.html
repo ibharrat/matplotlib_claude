@@ -14,53 +14,58 @@
 
   <main class="layout">
     <aside class="panel controls">
-      <section>
-        <h2>Labels</h2>
-        <label class="field">
-          <span>Title</span>
-          <input id="title" type="text" value="My first plot" placeholder="Chart title">
-        </label>
-        <div class="row-2">
-          <label class="field">
-            <span>X axis</span>
-            <input id="xLabel" type="text" value="x" placeholder="X label">
-          </label>
-          <label class="field">
-            <span>Y axis</span>
-            <input id="yLabel" type="text" value="y" placeholder="Y label">
-          </label>
-        </div>
-      </section>
-
-      <section>
-        <h2>Style</h2>
-        <div class="segmented" role="radiogroup" aria-label="Plot type">
-          {% for chart in charts %}
-          <button type="button" data-kind="{{ chart.key }}" title="{{ chart.library }}"
-                  class="{{ 'active' if loop.first }}" role="radio"
-                  aria-checked="{{ 'true' if loop.first else 'false' }}">{{ chart.label }}</button>
-          {% endfor %}
-        </div>
-        <div class="swatches" role="radiogroup" aria-label="Color">
-          {% for name, hex in palette.items() %}
-          <button type="button" class="swatch{% if loop.first %} active{% endif %}"
-                  data-color="{{ name }}" style="--c: {{ hex }}"
-                  title="{{ name|capitalize }}" aria-label="{{ name }}" role="radio"
-                  aria-checked="{{ 'true' if loop.first else 'false' }}"></button>
-          {% endfor %}
+      <section class="chart-setup">
+        <input id="title" class="title-input" type="text" value="My first plot"
+               placeholder="Untitled chart" aria-label="Chart title">
+        <div class="style-row">
+          <div class="segmented" role="radiogroup" aria-label="Plot type">
+            {% for chart in charts %}
+            <button type="button" data-kind="{{ chart.key }}" title="{{ chart.library }}"
+                    class="{{ 'active' if loop.first }}" role="radio"
+                    aria-checked="{{ 'true' if loop.first else 'false' }}">{{ chart.label }}</button>
+            {% endfor %}
+          </div>
+          <div class="swatches" role="radiogroup" aria-label="Color">
+            {% for name, hex in palette.items() %}
+            <button type="button" class="swatch{% if loop.first %} active{% endif %}"
+                    data-color="{{ name }}" style="--c: {{ hex }}"
+                    title="{{ name|capitalize }}" aria-label="{{ name }}" role="radio"
+                    aria-checked="{{ 'true' if loop.first else 'false' }}"></button>
+            {% endfor %}
+          </div>
         </div>
       </section>
 
       <section class="data-section">
         <div class="section-head">
-          <h2>Data</h2>
-          <span id="count" class="muted"></span>
+          <h2>Data <span id="count" class="count"></span></h2>
+          <div class="mode-toggle" role="tablist" aria-label="Entry mode">
+            <button type="button" data-mode="table" class="active" role="tab" aria-selected="true">Table</button>
+            <button type="button" data-mode="text" role="tab" aria-selected="false">Text</button>
+          </div>
         </div>
-        <div class="table-head"><span>#</span><span>X</span><span>Y</span><span></span></div>
-        <div id="rows" class="rows"></div>
-        <div class="actions">
-          <button type="button" id="addRow" class="btn">+ Add point</button>
-          <button type="button" id="clearRows" class="btn ghost">Clear</button>
+
+        <div id="tableView" class="grid">
+          <div class="grid-head">
+            <span class="idx">#</span>
+            <input id="xLabel" type="text" value="x" placeholder="X label"
+                   aria-label="X axis label" title="Click to rename the X axis">
+            <input id="yLabel" type="text" value="y" placeholder="Y label"
+                   aria-label="Y axis label" title="Click to rename the Y axis">
+            <span></span>
+          </div>
+          <div id="rows" class="rows"></div>
+        </div>
+
+        <div id="textView" hidden>
+          <textarea id="dataText" spellcheck="false" rows="10"
+                    aria-label="Data as text, one x, y pair per line"
+                    placeholder="1, 2&#10;2, 3.5&#10;3, 3"></textarea>
+        </div>
+
+        <div class="data-foot">
+          <span id="hint" class="hint"></span>
+          <button type="button" id="clearRows" class="link-btn">Clear</button>
         </div>
       </section>
     </aside>
