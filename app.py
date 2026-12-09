@@ -12,6 +12,12 @@ def index():
     return render_template("index.html", palette=PALETTE, charts=CHARTS.values())
 
 
+@app.get("/robots.txt")
+def robots():
+    # Ask crawlers to stay away: on Railway's free plan every request wakes the sleeping app.
+    return "User-agent: *\nDisallow: /\n", 200, {"Content-Type": "text/plain"}
+
+
 @app.post("/api/plot")
 def plot():
     data = request.get_json(silent=True) or {}

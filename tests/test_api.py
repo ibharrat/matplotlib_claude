@@ -28,6 +28,13 @@ def test_every_chart_renders_svg(client, kind):
     assert r.json["svg"].lstrip().startswith("<?xml")
 
 
+def test_robots_txt_blocks_crawlers(client):
+    r = client.get("/robots.txt")
+    assert r.status_code == 200
+    assert r.mimetype == "text/plain"
+    assert "Disallow: /" in r.get_data(as_text=True)
+
+
 def _svg_size(svg):
     """(width, height) in pt from the SVG's root attributes."""
     w = re.search(r'<svg[^>]*\swidth="([\d.]+)pt"', svg).group(1)

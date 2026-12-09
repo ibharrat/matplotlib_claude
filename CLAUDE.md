@@ -12,7 +12,7 @@ input and display.
 - **Charts:** matplotlib (Agg backend, headless) renders SVG on the server. Planned: seaborn, pandas, scipy, plotly-python.
 - **Frontend:** Jinja templates, plain CSS with theme variables, plain JS. No framework and no build step (deliberate; keeps the focus on Python).
 - **Tooling:** pytest, ruff (config in `pyproject.toml`), pip with `requirements.txt` / `requirements-dev.txt`.
-- **Hosting:** Railway (start command in `railway.json`; Python version in `.python-version`).
+- **Hosting:** Railway free plan ($1/month of usage credit), deployed from GitHub on push to `main`. Start command in `railway.json`; Python version in `.python-version`. Kept inside the free credit by: 1 gunicorn worker (~100 MB), App Sleeping enabled in the Railway service settings, and `/robots.txt` disallowing crawlers, since every request wakes the app. Don't add keep-alive pings or uptime monitors.
 - **Repo:** GitHub `ibharrat/matplotlib_claude` (private), branch `main`.
 
 ## Commands
@@ -25,7 +25,7 @@ input and display.
 gunicorn doesn't run on Windows, so use `python app.py` locally; Railway uses gunicorn.
 
 ## Layout
-- `app.py`: Flask routes only. `GET /` renders the page; `POST /api/plot` returns `{svg, count}` or `{error}` with status 400.
+- `app.py`: Flask routes only. `GET /` renders the page; `POST /api/plot` returns `{svg, count}` or `{error}` with status 400; `GET /robots.txt` blocks crawlers.
 - `plots/`: all chart code.
   - `__init__.py`: `parse_points()` (validation; raises `PlotError` with a message the user sees) and `render_svg()` (creates the figure, calls the chart's draw function, applies the theme, saves SVG). **Import each new chart module here.**
   - `registry.py`: `@register(key, label=, library=)` decorator and the `CHARTS` dict. The UI's plot-type buttons are generated from `CHARTS`.
@@ -68,7 +68,7 @@ On wide screens the page fits the window and `app.js` redraws when the chart are
 5. Trend lines and curve fitting with numpy/scipy
 6. Interactive charts with plotly-python
 7. Download as PNG or SVG
-8. Deploy to Railway
+8. Deploy to Railway (in progress: config ready, service being set up)
 
 ## Conventions
 - Keep it dependency-light; add libraries when a feature needs them.
