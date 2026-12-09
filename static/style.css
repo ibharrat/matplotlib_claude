@@ -238,5 +238,5 @@ kbd {
   .controls { max-height: 100%; overflow-y: auto; }
   .stage { align-self: stretch; min-height: 0; display: flex; flex-direction: column; }
   .chart { flex: 1; min-height: 0; }
-  .chart svg { height: 100%; } /* the SVG's viewBox keeps its 8:5 shape, centered */
+  .chart svg { height: 100%; } /* app.js asks for a figure of exactly this shape */
 }

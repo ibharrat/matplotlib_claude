@@ -2,7 +2,7 @@
 
 from flask import Flask, jsonify, render_template, request
 
-from plots import CHARTS, PALETTE, PlotError, parse_points, render_svg
+from plots import CHARTS, PALETTE, PlotError, parse_points, parse_size, render_svg
 
 app = Flask(__name__)
 
@@ -29,6 +29,7 @@ def plot():
         title=str(data.get("title", ""))[:120],
         x_label=str(data.get("xLabel", ""))[:80],
         y_label=str(data.get("yLabel", ""))[:80],
+        size=parse_size(data.get("width"), data.get("height")),
     )
     return jsonify(svg=svg, count=len(xs))
 

@@ -45,9 +45,12 @@ gunicorn doesn't run on Windows, so use `python app.py` locally; Railway uses gu
 `POST /api/plot`
 ```json
 { "points": [{"x": "1", "y": "2"}], "kind": "<CHARTS key>", "color": "<PALETTE key>",
-  "title": "", "xLabel": "", "yLabel": "" }
+  "title": "", "xLabel": "", "yLabel": "", "width": 900, "height": 560 }
 ```
 Values arrive as strings and are parsed on the server. A line plot sorts its points by x.
+`width`/`height` are the chart area in CSS px. `parse_size()` clamps them (bad values fall back to 800×500)
+and the figure is drawn at that shape with 100 px = 1 inch, so text stays the same on-screen size.
+On wide screens the page fits the window and `app.js` redraws when the chart area is resized.
 
 ## Design rules (keep these)
 - **UI is black/dark gray, and only the data has color.** Page bg `#0a0a0a`, panels `#141414`, inputs `#1b1b1b`, borders `#262626`/`#353535`, text `#efefef` / `#9c9c9c` / `#6b6b6b`.

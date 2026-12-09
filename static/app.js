@@ -286,8 +286,28 @@ function schedule(delay = 300) {
   timer = setTimeout(draw, delay);
 }
 
+// The chart is drawn at the exact shape of the space it has.
+// Wide screens: the CSS gives .chart a fixed box, so measure it.
+// Narrow screens: the chart's height follows its content, so use 8:5 from the width.
+const fitsWindow = matchMedia("(min-width: 901px)");
+let drawnSize = null; // size of the last chart requested, to skip redundant redraws
+
+function chartSize() {
+  const width = chartEl.clientWidth;
+  const height = fitsWindow.matches ? chartEl.clientHeight : Math.round((width * 5) / 8);
+  return { width, height };
+}
+
+new ResizeObserver(() => {
+  const { width, height } = chartSize();
+  if (!drawnSize || Math.abs(width - drawnSize.width) > 2 || Math.abs(height - drawnSize.height) > 2) {
+    schedule(150);
+  }
+}).observe(chartEl);
+
 async function draw() {
   const id = ++requestId;
+  drawnSize = chartSize();
   chartEl.classList.add("loading");
   try {
     const res = await fetch("/api/plot", {
@@ -300,6 +320,7 @@ async function draw() {
         title: $("#title").value,
         xLabel: $("#xLabel").value,
         yLabel: $("#yLabel").value,
+        ...drawnSize,
       }),
     });
     const data = await res.json();

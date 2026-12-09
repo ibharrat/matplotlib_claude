@@ -12,7 +12,13 @@ from . import matplotlib_basic  # noqa: E402,F401  (registers charts)
 from .registry import CHARTS  # noqa: E402
 from .theme import PALETTE, SURFACE, style_axes  # noqa: E402
 
-__all__ = ["CHARTS", "PALETTE", "PlotError", "parse_points", "render_svg"]
+__all__ = ["CHARTS", "PALETTE", "PlotError", "parse_points", "parse_size", "render_svg"]
+
+# The browser sends the chart area's size in CSS pixels. Treating 100 px as one inch keeps
+# text the same on-screen size whatever the window size (11 pt font ≈ 15 px).
+PX_PER_INCH = 100
+DEFAULT_SIZE = (800, 500)
+MIN_SIZE, MAX_SIZE = (320, 200), (3000, 2000)
 
 
 class PlotError(ValueError):
@@ -39,8 +45,23 @@ def parse_points(rows):
     return xs, ys
 
 
-def render_svg(kind, xs, ys, *, color, title="", x_label="", y_label=""):
-    fig = Figure(figsize=(8, 5), facecolor=SURFACE, layout="constrained")
+def parse_size(width, height):
+    """Chart size in px from the UI, clamped to a sane range. Bad values fall back to default."""
+    try:
+        w, h = float(width), float(height)
+    except (TypeError, ValueError):
+        return DEFAULT_SIZE
+    if not (w > 0 and h > 0):  # also rejects NaN
+        return DEFAULT_SIZE
+    w = min(max(w, MIN_SIZE[0]), MAX_SIZE[0])
+    h = min(max(h, MIN_SIZE[1]), MAX_SIZE[1])
+    return w, h
+
+
+def render_svg(kind, xs, ys, *, color, title="", x_label="", y_label="", size=DEFAULT_SIZE):
+    """Draw a chart and return it as SVG text. size is (width, height) in CSS px."""
+    figsize = (size[0] / PX_PER_INCH, size[1] / PX_PER_INCH)
+    fig = Figure(figsize=figsize, facecolor=SURFACE, layout="constrained")
     ax = fig.add_subplot()
     CHARTS[kind].draw(ax, xs, ys, color)
     style_axes(ax, title=title, x_label=x_label, y_label=y_label)
