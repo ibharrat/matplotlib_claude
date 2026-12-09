@@ -35,7 +35,6 @@ gunicorn doesn't run on Windows, so use `python app.py` locally; Railway uses gu
 - `static/app.js`: a `state` object (`kind`, `color`, `points`). Redraws are debounced (300 ms) and the newest request wins. The table is edited spreadsheet-style.
 - `static/style.css`: dark theme tokens in `:root`.
 - `tests/test_api.py`: every registered chart is tested automatically (parametrized over `CHARTS`).
-- `examples/starter.py`: the original matplotlib demo script (writes `output/starter.png`). Not part of the web app.
 
 ### Adding a chart
 1. Create a new module, or extend one, in `plots/`, and decorate the draw function with `@register(...)`.
