@@ -15,7 +15,7 @@ def line(ax, xs, ys, color):
     markers.set_gid(SERIES_MARKERS)
 
 
-@register("scatter", label="Scatter", library="matplotlib")
+@register("scatter", label="Scatter", library="matplotlib", name="Scatter plot")
 def scatter(ax, xs, ys, color):
     # Sorted by x like the line, so markers keep the same order between renders and when
     # switching chart type (the browser animates them by position in that order).

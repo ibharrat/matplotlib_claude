@@ -3,9 +3,10 @@
 A web app where the user enters data in the browser and gets Python-rendered visualizations back.
 Built incrementally: currently a single X/Y series rendered as a line or scatter plot.
 
-**Main goal: showcase matplotlib and other Python libraries.** Charts must be produced by Python
-(matplotlib, seaborn, plotly-python, etc.), not by a JS charting library. The frontend's job is
-input and display.
+**Audience: everyday users who want to see their data as a chart.** The UI talks about charts and
+data, never about plotting libraries: no "matplotlib", "seaborn" or "plotly" in anything a user sees.
+**Under the hood, charts must be produced by Python** (matplotlib, seaborn, plotly-python, etc.), not by
+a JS charting library. The frontend's job is input and display.
 
 ## Stack
 - **Backend:** Python 3.14, Flask, served by gunicorn in production. Virtualenv in `.venv/`.
@@ -28,10 +29,11 @@ gunicorn doesn't run on Windows, so use `python app.py` locally; Railway uses gu
 - `app.py`: Flask routes only. `GET /` renders the page; `POST /api/plot` returns `{svg, count}` or `{error}` with status 400; `GET /robots.txt` blocks crawlers.
 - `plots/`: all chart code.
   - `__init__.py`: `parse_points()` (validation; raises `PlotError` with a message the user sees) and `render_svg()` (creates the figure, calls the chart's draw function, applies the theme, saves SVG). **Import each new chart module here.**
-  - `registry.py`: `@register(key, label=, library=)` decorator and the `CHARTS` dict. The UI's plot-type buttons are generated from `CHARTS`.
+  - `registry.py`: `@register(key, label=, library=, name=)` decorator and the `CHARTS` dict. The UI's chart-type dropdown is generated from `CHARTS`, in registration order: `label` is a short name ("Line"), `name` the full name shown in the dropdown and the header tag next to LivePlot ("Line chart"; defaults to "<label> chart").
   - `theme.py`: colors, `PALETTE`, rcParams, `style_axes()`, `draw_empty()` (the blank starting chart), and the `SERIES_LINE` / `SERIES_MARKERS` element ids.
   - `matplotlib_basic.py`: `line`, `scatter`. Each draw function has the signature `draw(ax, xs, ys, color)`, sorts points by x, and tags its artists with `set_gid(SERIES_LINE)` / `set_gid(SERIES_MARKERS)` so the browser can animate them.
-- `templates/index.html`: controls panel (labels, plot type, color swatches, data table) and the chart stage.
+- `templates/index.html`: controls panel (chart-type dropdown, title and X/Y axis-name fields, color swatches, data table whose read-only column headings mirror the axis names), the chart stage, and `#resetDialog`.
+- **Switching chart type clears the data.** If there are points, `app.js` snaps the dropdown back and opens `#resetDialog` ("Keep current chart" is focused; Esc cancels). Only on confirm does it apply the new type and call `clearData()`. Title and axis names are kept. With no data it switches straight away.
 - `static/app.js`: a `state` object (`kind`, `color`, `points`, starting empty). Redraws are debounced (300 ms) and the newest request wins; only rows with both cells filled are sent. The table is edited spreadsheet-style.
   - **Animation:** JS never draws chart content; it only moves what matplotlib drew. From blank, `#series-line` draws on like a pen stroke and each `#series-markers` `<use>` pops in. On later renders, `morph()` slides each line vertex and marker from its old to its new position (matched by index in x order; new points start at the old last point). Skipped on resize and under `prefers-reduced-motion`. `path.simplify` is off in `theme.py` so every vertex survives.
 - `static/style.css`: dark theme tokens in `:root`.
@@ -40,7 +42,7 @@ gunicorn doesn't run on Windows, so use `python app.py` locally; Railway uses gu
 ### Adding a chart
 1. Create a new module, or extend one, in `plots/`, and decorate the draw function with `@register(...)`.
 2. Import the module in `plots/__init__.py`.
-3. Run the tests. The new chart is tested and appears in the UI with no other changes.
+3. Run the tests. The new chart is tested and appears in the dropdown with no other changes. `library` is internal bookkeeping only; a test fails if it shows up in the page.
 4. To get the draw-on/morph animation, tag the series artists with `SERIES_LINE` / `SERIES_MARKERS` (see `matplotlib_basic.py`). Untagged charts still work; they just swap without animating.
 
 ## API contract
@@ -59,6 +61,7 @@ On wide screens the page fits the window and `app.js` redraws when the chart are
 - The chart surface must equal the panel color (`SURFACE` in `plots/theme.py` = `--surface` in CSS). Change both together.
 - Series colors are vivid values stepped for a dark background (blue `#338ced`, orange `#e76624`, aqua `#00a888`, yellow `#d28e05`, magenta `#e24d8b`, violet `#9887ef`). When there are several series, assign them in this fixed order and never cycle colors. Never use a dual y-axis.
 - Chart styling: 2px lines, 8px markers with a 2px ring in the surface color, no top or right spines, faint grid, gray tick labels, left-aligned bold title.
+- **Squared-off, strong look:** `--radius` 4px for panels, `--radius-sm` 2px for inputs, buttons, table and swatches (square swatches; only the brand dot is round). Panel and input borders use `#353535`. The `LivePlot` wordmark is 24px weight 800; section headings (CHART, DATA) are bold uppercase in the primary text color, field labels one step quieter. The chart title is 19pt bold. Keep the controls generously spaced (24px section padding, 42px table rows).
 - Text in SVGs stays as real text (`svg.fonttype = none`).
 - Font is Roboto Slab, loaded from Google Fonts in `index.html`. It is not installed on the server: `theme.py` lists it first so the SVG names it, and matplotlib measures with DejaVu Serif.
 

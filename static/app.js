@@ -1,7 +1,7 @@
 // ---------- State ----------
 // points always ends with one empty "ghost" row, so there's always somewhere to type.
 const state = {
-  kind: document.querySelector(".segmented button.active")?.dataset.kind ?? "line",
+  kind: document.querySelector("#chartType").value,
   color: "blue",
   mode: "table",
   points: [], // starts blank: the chart forms as the user types
@@ -57,12 +57,12 @@ function refreshRowMarks() {
     const ghost = i === last && isBlank(state.points[i]);
     row.classList.toggle("ghost", ghost);
     row.querySelectorAll("input").forEach((inp) => {
-      inp.placeholder = ghost ? (inp.dataset.k === "x" ? "x" : "y") : "";
+      inp.placeholder = ghost ? `Add ${inp.dataset.k}` : "";
       inp.classList.toggle("invalid", inp.value.trim() !== "" && !isNumber(inp.value));
     });
   });
   const n = filledPoints().length;
-  $("#count").textContent = n ? `· ${n}` : "";
+  $("#count").textContent = n ? `${n} point${n === 1 ? "" : "s"}` : "";
 }
 
 function cell(i, k) {
@@ -178,6 +178,13 @@ function applyLabels(labels) {
   } else {
     $("#yLabel").value = labels[0];
   }
+  syncColumnHeads();
+}
+
+// The table's column headings mirror the axis names (shown as the axis letter when blank)
+function syncColumnHeads() {
+  $("#xHead").textContent = $("#xLabel").value.trim() || "x";
+  $("#yHead").textContent = $("#yLabel").value.trim() || "y";
 }
 
 function pointsToText() {
@@ -195,8 +202,13 @@ textEl.addEventListener("input", () => {
 
 // ---------- Mode toggle ----------
 const HINTS = {
-  table: "<kbd>Enter</kbd> next · <kbd>↑↓</kbd> move · paste from Excel",
-  text: "One per line: <kbd>x, y</kbd> · or just y values",
+  table:
+    '<span class="hint-item"><kbd>Enter</kbd> next</span>' +
+    '<span class="hint-item"><kbd>↑↓</kbd> move</span>' +
+    '<span class="hint-item">Paste from Excel</span>',
+  text:
+    '<span class="hint-item">One per line: <kbd>x, y</kbd></span>' +
+    '<span class="hint-item">or just y values</span>',
 };
 
 function setMode(mode) {
@@ -221,13 +233,18 @@ document.querySelectorAll(".mode-toggle button").forEach((b) =>
   b.addEventListener("click", () => setMode(b.dataset.mode))
 );
 
-$("#clearRows").addEventListener("click", () => {
+// Empty the data (table and text view); the chart goes back to blank
+function clearData() {
   state.points = [];
   textEl.value = "";
   renderRows();
+  schedule(0);
+}
+
+$("#clearRows").addEventListener("click", () => {
+  clearData();
   if (state.mode === "table") focusCell(0, "x");
   else textEl.focus();
-  schedule(0);
 });
 
 // ---------- Chart type & color ----------
@@ -238,13 +255,42 @@ function selectIn(groupSel, btn) {
   });
 }
 
-document.querySelectorAll(".segmented button").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    selectIn(".segmented button", btn);
-    state.kind = btn.dataset.kind;
+// Chart type dropdown. Switching type clears the data, so if there is any, confirm first:
+// the dropdown snaps back to the current type until the user agrees in the dialog.
+const typeSelect = $("#chartType");
+const resetDialog = $("#resetDialog");
+let pendingKind = null;
+
+const chartNameOf = (kind) => typeSelect.querySelector(`option[value="${kind}"]`).dataset.name;
+
+function applyKind(kind) {
+  state.kind = kind;
+  typeSelect.value = kind;
+  $("#chartName").textContent = chartNameOf(kind);
+}
+
+typeSelect.addEventListener("change", () => {
+  const next = typeSelect.value;
+  if (!filledPoints().length) {
+    applyKind(next);
     schedule(0);
-  })
-);
+    return;
+  }
+  typeSelect.value = state.kind;
+  pendingKind = next;
+  $("#resetTo").textContent = chartNameOf(next).toLowerCase();
+  resetDialog.showModal(); // focus starts on "Keep current chart"; Esc also cancels
+});
+
+resetDialog.addEventListener("close", () => {
+  if (resetDialog.returnValue === "confirm") {
+    applyKind(pendingKind);
+    clearData();
+  }
+  pendingKind = null;
+  resetDialog.returnValue = "";
+  typeSelect.focus();
+});
 
 document.querySelectorAll(".swatch").forEach((sw) =>
   sw.addEventListener("click", () => {
@@ -255,17 +301,25 @@ document.querySelectorAll(".swatch").forEach((sw) =>
   })
 );
 
-["#title", "#xLabel", "#yLabel"].forEach((id) => $(id).addEventListener("input", () => schedule()));
+["#title", "#xLabel", "#yLabel"].forEach((id) =>
+  $(id).addEventListener("input", () => {
+    syncColumnHeads();
+    schedule();
+  })
+);
 
-// Enter in the title or an axis label jumps straight into the data
-$("#title").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") focusCell(0, "x");
-});
-["#xLabel", "#yLabel"].forEach((id) =>
+// Enter walks down the setup fields: title -> X axis name -> Y axis name -> first data cell
+const NEXT_ON_ENTER = { "#title": () => $("#xLabel"), "#xLabel": () => $("#yLabel") };
+["#title", "#xLabel", "#yLabel"].forEach((id) =>
   $(id).addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === "ArrowDown") {
-      e.preventDefault();
-      focusCell(0, id === "#xLabel" ? "x" : "y");
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const next = NEXT_ON_ENTER[id]?.();
+    if (next) {
+      next.focus();
+      next.select();
+    } else {
+      focusCell(0, "x");
     }
   })
 );
@@ -445,5 +499,7 @@ async function draw() {
   }
 }
 
+syncColumnHeads();
+applyKind(state.kind);
 setMode("table");
 draw();

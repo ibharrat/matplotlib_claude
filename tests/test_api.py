@@ -17,8 +17,17 @@ POINTS = [{"x": "1", "y": "2"}, {"x": "3", "y": "1"}, {"x": "2", "y": "5"}]
 
 def test_index_lists_every_chart(client):
     html = client.get("/").get_data(as_text=True)
+    # Every chart is an option in the chart-type dropdown
     for chart in CHARTS.values():
-        assert f'data-kind="{chart.key}"' in html
+        assert f'<option value="{chart.key}" data-name="{chart.name}">{chart.name}</option>' in html
+    # The page is for end users: no plotting-library names in what they see
+    assert "<optgroup" not in html
+    for chart in CHARTS.values():
+        assert chart.library not in html
+    assert 'id="resetDialog"' in html
+    # The header tag starts on the first chart's full name
+    first = next(iter(CHARTS.values()))
+    assert f'<span id="chartName" class="tag">{first.name}</span>' in html
 
 
 @pytest.mark.parametrize("kind", list(CHARTS))

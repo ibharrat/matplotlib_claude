@@ -7,29 +7,48 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@400;600;700;800&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-dot"></span>LivePlot</div>
-    <span class="tag">X / Y</span>
+    <!-- Names the selected chart type; app.js updates it when the type changes -->
+    <span id="chartName" class="tag">{{ (charts|first).name }}</span>
   </header>
 
   <main class="layout">
     <aside class="panel controls">
       <section class="chart-setup">
-        <input id="title" class="title-input" type="text" value="My first plot"
-               placeholder="Untitled chart" aria-label="Chart title">
-        <div class="style-row">
-          <div class="segmented" role="radiogroup" aria-label="Plot type">
-            {% for chart in charts %}
-            <button type="button" data-kind="{{ chart.key }}" title="{{ chart.library }}"
-                    class="{{ 'active' if loop.first }}" role="radio"
-                    aria-checked="{{ 'true' if loop.first else 'false' }}">{{ chart.label }}</button>
-            {% endfor %}
-          </div>
-          <div class="swatches" role="radiogroup" aria-label="Color">
+        <h2>Chart</h2>
+        <label class="field">
+          <span class="field-label">Chart type</span>
+          <span class="select-wrap">
+            <select id="chartType">
+              {% for chart in charts %}
+              <option value="{{ chart.key }}" data-name="{{ chart.name }}">{{ chart.name }}</option>
+              {% endfor %}
+            </select>
+          </span>
+        </label>
+        <label class="field">
+          <span class="field-label">Title</span>
+          <input id="title" type="text" value="My first plot" placeholder="Untitled chart"
+                 autocomplete="off">
+        </label>
+        <div class="field-pair">
+          <label class="field">
+            <span class="field-label"><span class="axis-tag">X</span>Axis name</span>
+            <input id="xLabel" type="text" value="x" placeholder="e.g. Time" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label"><span class="axis-tag">Y</span>Axis name</span>
+            <input id="yLabel" type="text" value="y" placeholder="e.g. Sales" autocomplete="off">
+          </label>
+        </div>
+        <div class="field">
+          <span class="field-label" id="colorLabel">Color</span>
+          <div class="swatches" role="radiogroup" aria-labelledby="colorLabel">
             {% for name, hex in palette.items() %}
             <button type="button" class="swatch{% if loop.first %} active{% endif %}"
                     data-color="{{ name }}" style="--c: {{ hex }}"
@@ -50,12 +69,11 @@
         </div>
 
         <div id="tableView" class="grid">
-          <div class="grid-head">
+          <!-- Column headings are plain text that mirror the axis names above, not inputs -->
+          <div class="grid-head" aria-hidden="true">
             <span class="idx">#</span>
-            <input id="xLabel" type="text" value="x" placeholder="X label"
-                   aria-label="X axis label" title="Click to rename the X axis">
-            <input id="yLabel" type="text" value="y" placeholder="Y label"
-                   aria-label="Y axis label" title="Click to rename the Y axis">
+            <span class="col-head"><span class="axis-tag">X</span><span id="xHead" class="col-name">x</span></span>
+            <span class="col-head"><span class="axis-tag">Y</span><span id="yHead" class="col-name">y</span></span>
             <span></span>
           </div>
           <div id="rows" class="rows"></div>
@@ -79,6 +97,18 @@
       <div id="error" class="error" hidden></div>
     </section>
   </main>
+
+  <!-- Shown before switching chart type when there is data to lose -->
+  <dialog id="resetDialog" class="dialog" aria-labelledby="resetTitle">
+    <form method="dialog">
+      <h3 id="resetTitle">Switch to <span id="resetTo"></span>?</h3>
+      <p>Changing the chart type clears the data you've entered. Your title and axis names stay.</p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn">Keep current chart</button>
+        <button type="submit" value="confirm" class="btn btn-danger">Clear data and switch</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>

@@ -62,7 +62,7 @@ def style_axes(ax, *, title="", x_label="", y_label=""):
     ax.grid(True, color=GRID, linewidth=1)
     ax.set_axisbelow(True)
     if title:
-        ax.set_title(title, color=TEXT_PRIMARY, fontsize=15, loc="left", pad=14, fontweight="bold")
+        ax.set_title(title, color=TEXT_PRIMARY, fontsize=19, loc="left", pad=16, fontweight="bold")
     if x_label:
         ax.set_xlabel(x_label, color=TEXT_SECONDARY, labelpad=10)
     if y_label:
