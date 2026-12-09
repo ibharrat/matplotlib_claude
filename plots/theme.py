@@ -28,10 +28,27 @@ matplotlib.rcParams.update(
         # falls back to DejaVu Serif only for measuring text while laying out the chart.
         "font.family": ["Roboto Slab", "DejaVu Serif", "serif"],
         "font.size": 11,
+        # Keep every data vertex in the SVG path. The browser animates the line by matching
+        # vertices between renders, and simplification would drop collinear ones.
+        "path.simplify": False,
     }
 )
+
+# Element ids the browser animates (static/app.js). A draw function tags its artists with
+# artist.set_gid(...): the connecting line with SERIES_LINE, the point markers with SERIES_MARKERS.
+SERIES_LINE = "series-line"
+SERIES_MARKERS = "series-markers"
+TEXT_MUTED = "#6b6b6b"
 # Without this, every render logs "findfont: Font family 'Roboto Slab' not found".
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
+
+
+def draw_empty(ax):
+    """Blank starting chart: empty axes with a quiet prompt in the middle."""
+    ax.text(
+        0.5, 0.5, "Enter a point to start", transform=ax.transAxes,
+        ha="center", va="center", color=TEXT_MUTED, fontsize=13,
+    )  # fmt: skip
 
 
 def style_axes(ax, *, title="", x_label="", y_label=""):

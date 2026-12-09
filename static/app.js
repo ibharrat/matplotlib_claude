@@ -4,14 +4,7 @@ const state = {
   kind: document.querySelector(".segmented button.active")?.dataset.kind ?? "line",
   color: "blue",
   mode: "table",
-  points: [
-    { x: "1", y: "2" },
-    { x: "2", y: "3.5" },
-    { x: "3", y: "3" },
-    { x: "4", y: "5.2" },
-    { x: "5", y: "4.6" },
-    { x: "6", y: "7.1" },
-  ],
+  points: [], // starts blank: the chart forms as the user types
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -277,6 +270,112 @@ $("#title").addEventListener("keydown", (e) => {
   })
 );
 
+// ---------- Animation ----------
+// matplotlib draws every frame's chart; JS only moves what it drew between two renders.
+// plots/theme.py tags the series: #series-line is one <path> through the points (sorted by x),
+// #series-markers holds one <use x y> per point. The first points draw on like a pen stroke;
+// after that the line morphs vertex by vertex, and new points grow out of the last old one.
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const DRAW_MS = 900;
+const MORPH_MS = 550;
+let morphFrame = null;
+
+const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+
+function readGeometry(svg) {
+  if (!svg) return null;
+  const path = svg.querySelector("#series-line path");
+  const nums = (path?.getAttribute("d").match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+  const line = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) line.push([nums[i], nums[i + 1]]);
+  const marks = [...svg.querySelectorAll("#series-markers use")].map((u) => [
+    Number(u.getAttribute("x")),
+    Number(u.getAttribute("y")),
+  ]);
+  return { viewBox: svg.getAttribute("viewBox"), line, marks };
+}
+
+function showChart(svgText) {
+  const before = readGeometry(chartEl.querySelector("svg")); // mid-morph positions, if any
+  cancelAnimationFrame(morphFrame);
+  chartEl.innerHTML = svgText;
+  const svg = chartEl.querySelector("svg");
+  if (reduceMotion.matches || !svg) return;
+  const after = readGeometry(svg);
+  if (!after.line.length && !after.marks.length) return; // blank chart
+  if (!before || (!before.line.length && !before.marks.length)) return drawOn(svg, after);
+  if (before.viewBox !== after.viewBox) return; // chart area resized: just swap
+  morph(svg, before, after);
+}
+
+// A marker pops in with a little overshoot
+function pop(el, delay) {
+  el.animate(
+    [
+      { transform: "scale(0)", opacity: 0 },
+      { transform: "scale(1.3)", opacity: 1, offset: 0.6 },
+      { transform: "scale(1)", opacity: 1 },
+    ],
+    { duration: 420, delay, easing: "ease-out", fill: "backwards" }
+  );
+}
+
+// From blank: the line draws itself left to right and each marker pops as the pen reaches it
+function drawOn(svg, geo) {
+  const path = svg.querySelector("#series-line path");
+  const marks = [...svg.querySelectorAll("#series-markers use")];
+  if (path && geo.line.length > 1) {
+    const len = path.getTotalLength();
+    path.animate(
+      [
+        { strokeDasharray: `${len} ${len}`, strokeDashoffset: len },
+        { strokeDasharray: `${len} ${len}`, strokeDashoffset: 0 },
+      ],
+      { duration: DRAW_MS, easing: "linear" }
+    );
+    // Delay each marker by how far along the line it sits
+    let run = 0;
+    const along = geo.line.map((p, i) => (i ? (run += Math.hypot(p[0] - geo.line[i - 1][0], p[1] - geo.line[i - 1][1])) : 0));
+    marks.forEach((m, i) => pop(m, ((along[i] ?? run) / (run || 1)) * DRAW_MS - 120));
+  } else {
+    marks.forEach((m, i) => pop(m, Math.min(i * 40, 600)));
+  }
+}
+
+// Data changed: slide every vertex and marker from where it was to where it now is
+function morph(svg, before, after) {
+  const path = svg.querySelector("#series-line path");
+  const marks = [...svg.querySelectorAll("#series-markers use")];
+  const oldLine = before.line.length ? before.line : before.marks;
+  const oldMarks = before.marks.length ? before.marks : before.line;
+  const from = (old, now) => now.map((p, i) => old[i] ?? old.at(-1) ?? p); // new ones start at the old end
+  const lineFrom = from(oldLine, after.line);
+  const markFrom = from(oldMarks, after.marks);
+  marks.forEach((m, i) => {
+    if (i >= oldMarks.length) pop(m, MORPH_MS * 0.35);
+  });
+
+  const t0 = performance.now();
+  const lerp = (a, b, e) => [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e];
+  const frame = (now) => {
+    const t = Math.min(1, (now - t0) / MORPH_MS);
+    const e = easeOutCubic(t);
+    if (path && after.line.length) {
+      path.setAttribute(
+        "d",
+        after.line.map((p, i) => `${i ? "L" : "M"} ${lerp(lineFrom[i], p, e).join(" ")}`).join(" ")
+      );
+    }
+    marks.forEach((m, i) => {
+      const [x, y] = lerp(markFrom[i], after.marks[i], e);
+      m.setAttribute("x", x);
+      m.setAttribute("y", y);
+    });
+    if (t < 1) morphFrame = requestAnimationFrame(frame);
+  };
+  frame(t0);
+}
+
 // ---------- Rendering ----------
 // Debounced, latest-request-wins
 let timer = null;
@@ -305,16 +404,20 @@ new ResizeObserver(() => {
   }
 }).observe(chartEl);
 
+// A row is sent once both cells have something in them, so half-typed rows don't flash an error
+const completePoints = () => state.points.filter((p) => p.x.trim() !== "" && p.y.trim() !== "");
+
 async function draw() {
   const id = ++requestId;
   drawnSize = chartSize();
-  chartEl.classList.add("loading");
+  // Dim the chart only if the server is slow, so quick redraws don't flicker
+  const dim = setTimeout(() => chartEl.classList.add("loading"), 250);
   try {
     const res = await fetch("/api/plot", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        points: state.points,
+        points: completePoints(),
         kind: state.kind,
         color: state.color,
         title: $("#title").value,
@@ -331,12 +434,13 @@ async function draw() {
       return;
     }
     errorEl.hidden = true;
-    chartEl.innerHTML = data.svg;
+    showChart(data.svg);
   } catch {
     if (id !== requestId) return;
     errorEl.textContent = "Couldn't reach the server. Is app.py running?";
     errorEl.hidden = false;
   } finally {
+    clearTimeout(dim);
     if (id === requestId) chartEl.classList.remove("loading");
   }
 }

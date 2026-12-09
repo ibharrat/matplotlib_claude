@@ -217,6 +217,8 @@ kbd {
 .chart { transition: opacity .2s; }
 .chart.loading { opacity: .55; }
 .chart svg { width: 100%; height: auto; display: block; }
+/* Markers pop in by scaling around their own center (see the animation in app.js) */
+.chart #series-markers use { transform-box: fill-box; transform-origin: center; }
 
 .error {
   position: absolute; left: 16px; right: 16px; bottom: 16px;

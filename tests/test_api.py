@@ -4,6 +4,7 @@ import pytest
 
 from app import app
 from plots import CHARTS
+from plots.theme import SERIES_LINE, SERIES_MARKERS
 
 
 @pytest.fixture
@@ -69,10 +70,33 @@ def test_blank_rows_are_skipped(client):
     [
         ([{"x": "a", "y": "2"}], "isn't a number"),
         ([{"x": "1", "y": ""}], "needs both"),
-        ([], "at least one point"),
     ],
 )
 def test_bad_input_returns_friendly_error(client, points, message):
     r = client.post("/api/plot", json={"points": points})
     assert r.status_code == 400
     assert message in r.json["error"]
+
+
+@pytest.mark.parametrize("kind", list(CHARTS))
+def test_no_points_draws_a_blank_chart(client, kind):
+    r = client.post("/api/plot", json={"points": [], "kind": kind})
+    assert r.status_code == 200
+    assert r.json["count"] == 0
+    assert "Enter a point to start" in r.json["svg"]
+    assert SERIES_MARKERS not in r.json["svg"]
+
+
+# The browser animates these tagged elements (static/app.js)
+@pytest.mark.parametrize(
+    "kind, tags",
+    [("line", [SERIES_LINE, SERIES_MARKERS]), ("scatter", [SERIES_MARKERS])],
+)
+def test_series_are_tagged_for_animation(client, kind, tags):
+    svg = client.post("/api/plot", json={"points": POINTS, "kind": kind}).json["svg"]
+    for tag in tags:
+        assert f'id="{tag}"' in svg
+    # one marker per point, in x order
+    markers = svg[svg.index(f'id="{SERIES_MARKERS}"') :]
+    xs = [float(x) for x in re.findall(r'<use [^>]*\bx="([\d.]+)"', markers)][: len(POINTS)]
+    assert len(xs) == len(POINTS) and xs == sorted(xs)

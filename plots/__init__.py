@@ -10,7 +10,7 @@ from matplotlib.figure import Figure  # noqa: E402
 
 from . import matplotlib_basic  # noqa: E402,F401  (registers charts)
 from .registry import CHARTS  # noqa: E402
-from .theme import PALETTE, SURFACE, style_axes  # noqa: E402
+from .theme import PALETTE, SURFACE, draw_empty, style_axes  # noqa: E402
 
 __all__ = ["CHARTS", "PALETTE", "PlotError", "parse_points", "parse_size", "render_svg"]
 
@@ -40,9 +40,7 @@ def parse_points(rows):
             ys.append(float(y_raw))
         except ValueError:
             raise PlotError(f"Row {i} has a value that isn't a number.") from None
-    if not xs:
-        raise PlotError("Add at least one point to draw a plot.")
-    return xs, ys
+    return xs, ys  # may be empty: the chart then starts blank
 
 
 def parse_size(width, height):
@@ -63,7 +61,10 @@ def render_svg(kind, xs, ys, *, color, title="", x_label="", y_label="", size=DE
     figsize = (size[0] / PX_PER_INCH, size[1] / PX_PER_INCH)
     fig = Figure(figsize=figsize, facecolor=SURFACE, layout="constrained")
     ax = fig.add_subplot()
-    CHARTS[kind].draw(ax, xs, ys, color)
+    if xs:
+        CHARTS[kind].draw(ax, xs, ys, color)
+    else:
+        draw_empty(ax)
     style_axes(ax, title=title, x_label=x_label, y_label=y_label)
     buf = io.StringIO()
     fig.savefig(buf, format="svg", facecolor=SURFACE)
