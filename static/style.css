@@ -228,3 +228,15 @@ kbd {
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: #2c2c2c; border-radius: 4px; }
+
+/* ---------- Fit to window (wide screens) ----------
+   The page is exactly the window's height and the chart scales into the space left.
+   Kept last so it overrides the base .stage and .chart rules above. */
+@media (min-width: 901px) {
+  body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  .layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .controls { max-height: 100%; overflow-y: auto; }
+  .stage { align-self: stretch; min-height: 0; display: flex; flex-direction: column; }
+  .chart { flex: 1; min-height: 0; }
+  .chart svg { height: 100%; } /* the SVG's viewBox keeps its 8:5 shape, centered */
+}
