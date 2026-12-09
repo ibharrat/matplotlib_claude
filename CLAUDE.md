@@ -1,4 +1,4 @@
-# Plot Studio
+# LivePlot
 
 A web app where the user enters data in the browser and gets Python-rendered visualizations back.
 Built incrementally: currently a single X/Y series rendered as a line or scatter plot.
@@ -55,6 +55,7 @@ Values arrive as strings and are parsed on the server. A line plot sorts its poi
 - Series colors are vivid values stepped for a dark background (blue `#338ced`, orange `#e76624`, aqua `#00a888`, yellow `#d28e05`, magenta `#e24d8b`, violet `#9887ef`). When there are several series, assign them in this fixed order and never cycle colors. Never use a dual y-axis.
 - Chart styling: 2px lines, 8px markers with a 2px ring in the surface color, no top or right spines, faint grid, gray tick labels, left-aligned bold title.
 - Text in SVGs stays as real text (`svg.fonttype = none`).
+- Font is Roboto Slab, loaded from Google Fonts in `index.html`. It is not installed on the server: `theme.py` lists it first so the SVG names it, and matplotlib measures with DejaVu Serif.
 
 ## Roadmap
 1. "View Python" panel showing the code that produced each chart (top priority for the showcase goal)

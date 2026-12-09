@@ -1,5 +1,7 @@
 """Shared dark theme for every chart. Keep in step with static/style.css."""
 
+import logging
+
 import matplotlib
 
 SURFACE = "#141414"  # must equal --surface in style.css
@@ -21,10 +23,15 @@ PALETTE = {
 matplotlib.rcParams.update(
     {
         "svg.fonttype": "none",  # keep text as text so the page font applies
-        "font.family": ["Segoe UI", "DejaVu Sans", "sans-serif"],
+        # Roboto Slab is a web font, loaded by the page, not installed on the server.
+        # It is written into the SVG first, so the browser draws text with it; matplotlib
+        # falls back to DejaVu Serif only for measuring text while laying out the chart.
+        "font.family": ["Roboto Slab", "DejaVu Serif", "serif"],
         "font.size": 11,
     }
 )
+# Without this, every render logs "findfont: Font family 'Roboto Slab' not found".
+logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
 
 
 def style_axes(ax, *, title="", x_label="", y_label=""):

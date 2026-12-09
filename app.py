@@ -1,4 +1,4 @@
-"""Plot Studio: a web UI that turns user-entered data into Python-rendered charts."""
+"""LivePlot: a web UI that turns user-entered data into Python-rendered charts."""
 
 from flask import Flask, jsonify, render_template, request
 

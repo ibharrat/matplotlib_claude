@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Glowing blue orb, matching .brand-dot in style.css (blue #338ced) -->
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#338ced" stop-opacity="0.75"/>
+      <stop offset="0.45" stop-color="#338ced" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#338ced" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb" cx="40%" cy="38%" r="65%">
+      <stop offset="0" stop-color="#7db8f5"/>
+      <stop offset="0.55" stop-color="#338ced"/>
+      <stop offset="1" stop-color="#1f6fc4"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="32" r="32" fill="url(#glow)"/>
+  <circle cx="32" cy="32" r="20" fill="url(#orb)"/>
+</svg>

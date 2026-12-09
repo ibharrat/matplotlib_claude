@@ -11,7 +11,7 @@
   --accent: #338ced;
   --danger: #eb6263;
   --radius: 12px;
-  font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  font-family: "Roboto Slab", Georgia, serif; /* loaded from Google Fonts in index.html */
 }
 
 * { box-sizing: border-box; }
