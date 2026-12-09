@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Glowing blue orb, matching .brand-dot in style.css (blue #338ced) -->
+  <!-- Glowing blue orb. .brand-dot in style.css redraws this in CSS; keep the two in step -->
   <defs>
     <radialGradient id="glow" cx="50%" cy="50%" r="50%">
       <stop offset="0" stop-color="#338ced" stop-opacity="0.75"/>
