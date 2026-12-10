@@ -292,14 +292,32 @@ resetDialog.addEventListener("close", () => {
   typeSelect.focus();
 });
 
-document.querySelectorAll(".swatch").forEach((sw) =>
-  sw.addEventListener("click", () => {
-    selectIn(".swatch", sw);
-    state.color = sw.dataset.color;
-    document.documentElement.style.setProperty("--accent", getComputedStyle(sw).getPropertyValue("--c"));
-    schedule(0);
-  })
+// Color picker: shows one color; the arrows (or Left/Right keys) step through the palette, wrapping.
+const picker = $(".color-picker");
+const palette = Object.entries(JSON.parse(picker.dataset.palette));
+let colorIndex = 0;
+
+function stepColor(step) {
+  colorIndex = (colorIndex + step + palette.length) % palette.length;
+  const [name, hex] = palette[colorIndex];
+  state.color = name;
+  $("#colorChip").style.setProperty("--c", hex);
+  $("#colorName").textContent = name.charAt(0).toUpperCase() + name.slice(1);
+  $("#colorPos").textContent = `${colorIndex + 1} / ${palette.length}`;
+  document.documentElement.style.setProperty("--accent", hex);
+  schedule(0);
+}
+
+picker.querySelectorAll(".color-step").forEach((btn) =>
+  btn.addEventListener("click", () => stepColor(Number(btn.dataset.step)))
 );
+picker.addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (step) {
+    e.preventDefault();
+    stepColor(step);
+  }
+});
 
 ["#title", "#xLabel", "#yLabel"].forEach((id) =>
   $(id).addEventListener("input", () => {

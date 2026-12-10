@@ -20,15 +20,23 @@ PALETTE = {
     "yellow": "#d28e05",
     "magenta": "#e24d8b",
     "violet": "#9887ef",
+    "red": "#e5484d",
+    "green": "#46a758",
+    "sky": "#1fa3d9",
+    "lime": "#8db600",
+    "purple": "#b65fd6",
+    "coral": "#f2785a",
+    "teal": "#12a594",
+    "gold": "#e5a91a",
 }
 
 matplotlib.rcParams.update(
     {
         "svg.fonttype": "none",  # keep text as text so the page font applies
-        # Roboto Slab is a web font, loaded by the page, not installed on the server.
+        # Jost is a web font, loaded by the page, not installed on the server.
         # It is written into the SVG first, so the browser draws text with it; matplotlib
-        # falls back to DejaVu Serif only for measuring text while laying out the chart.
-        "font.family": ["Roboto Slab", "DejaVu Serif", "serif"],
+        # falls back to DejaVu Sans only for measuring text while laying out the chart.
+        "font.family": ["Jost", "DejaVu Sans", "sans-serif"],
         "font.size": 11,
         # Keep every data vertex in the SVG path. The browser animates the line by matching
         # vertices between renders, and simplification would drop collinear ones.
@@ -41,7 +49,7 @@ matplotlib.rcParams.update(
 SERIES_LINE = "series-line"
 SERIES_MARKERS = "series-markers"
 TEXT_MUTED = "#6b6b6b"
-# Without this, every render logs "findfont: Font family 'Roboto Slab' not found".
+# Without this, every render logs "findfont: Font family 'Jost' not found".
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
 
 

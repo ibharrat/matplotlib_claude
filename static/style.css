@@ -13,7 +13,7 @@
   /* Squared-off look: small, crisp corners everywhere */
   --radius: 4px;      /* panels */
   --radius-sm: 2px;   /* inputs, buttons, table, chips */
-  font-family: "Roboto Slab", Georgia, serif; /* loaded from Google Fonts in index.html */
+  font-family: "Jost", "Segoe UI", system-ui, sans-serif; /* loaded from Google Fonts in index.html */
 }
 
 * { box-sizing: border-box; }
@@ -158,18 +158,36 @@ select {
 }
 option { color: var(--text); background: var(--surface-2); font-weight: 400; }
 
-.swatches { display: flex; gap: 8px; }
-.swatch {
-  width: 20px; height: 20px; border-radius: var(--radius-sm);
-  background: var(--c);
-  border: 2px solid var(--surface);
-  outline: 2px solid transparent;
-  padding: 0;
-  cursor: pointer;
-  transition: transform .12s, outline-color .12s;
+/* Color picker: one color shown at a time, with arrows either side to step through them */
+.color-picker {
+  display: flex; align-items: stretch;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
 }
-.swatch:hover { transform: scale(1.12); }
-.swatch.active { outline-color: var(--c); }
+.color-current { flex: 1; display: flex; align-items: center; gap: 10px; padding: 0 4px; min-width: 0; }
+.swatch {
+  width: 20px; height: 20px; border-radius: var(--radius-sm); flex-shrink: 0;
+  background: var(--c);
+  transition: background .15s;
+}
+.color-name { font-weight: 700; font-size: 15px; }
+.color-pos { margin-left: auto; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.color-step {
+  position: relative; width: 40px; height: 40px; flex-shrink: 0;
+  background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+}
+.color-step:hover { background: #242424; }
+.color-step:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Drawn chevrons, matching the dropdown's */
+.color-step::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 7px; height: 7px;
+  border-right: 2px solid var(--text-2); border-bottom: 2px solid var(--text-2);
+}
+.color-step:hover::after { border-color: var(--text); }
+.color-step.prev::after { transform: translate(-30%, -50%) rotate(135deg); }
+.color-step.next::after { transform: translate(-70%, -50%) rotate(-45deg); }
 
 /* ---------- Data ---------- */
 .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
