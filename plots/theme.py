@@ -1,8 +1,10 @@
 """Shared dark theme for every chart. Keep in step with static/style.css."""
 
 import logging
+import re
 
 import matplotlib
+from matplotlib.colors import to_hex, to_rgb
 
 SURFACE = "#141414"  # must equal --surface in style.css
 TEXT_PRIMARY = "#efefef"
@@ -67,3 +69,45 @@ def style_axes(ax, *, title="", x_label="", y_label=""):
         ax.set_xlabel(x_label, color=TEXT_SECONDARY, labelpad=10)
     if y_label:
         ax.set_ylabel(y_label, color=TEXT_SECONDARY, labelpad=10)
+
+
+def _mix(color, other, share):
+    """color with `share` (0-1) of other mixed in, like CSS color-mix()."""
+    a, b = to_rgb(color), to_rgb(other)
+    return to_hex([x + (y - x) * share for x, y in zip(a, b, strict=True)])
+
+
+def shade_series(svg, color):
+    """Give the series the logo's look (static/favicon.svg, .brand-dot in style.css).
+
+    matplotlib has no radial gradients, so this edits the finished SVG: each marker is filled
+    with the orb gradient (lit from up-left, darker at the rim) and the line and markers get a
+    soft glow in the series color. Only the series groups (SERIES_LINE, SERIES_MARKERS) change.
+    """
+    viewbox = re.search(r'viewBox="([\d.\s-]+)"', svg).group(1)
+    # The glow region is the whole figure in user units: a box relative to the series would be
+    # empty for a flat line (zero height) and too tight around a single marker.
+    x, y, w, h = viewbox.split()
+    # ids carry the color, so an old and a new chart never share one while both are on the page
+    orb, glow = f"series-orb-{color[1:]}", f"series-glow-{color[1:]}"
+    defs = f"""<defs>
+  <radialGradient id="{orb}" cx="40%" cy="38%" r="65%">
+   <stop offset="0" stop-color="{_mix(color, "#ffffff", 0.4)}"/>
+   <stop offset="0.55" stop-color="{color}"/>
+   <stop offset="1" stop-color="{_mix(color, "#000000", 0.2)}"/>
+  </radialGradient>
+  <filter id="{glow}" filterUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">
+   <feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="blur"/>
+   <feFlood flood-color="{color}" flood-opacity="0.6"/>
+   <feComposite in2="blur" operator="in" result="glow"/>
+   <feMerge><feMergeNode in="glow"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+ </defs>
+"""
+    for gid in (SERIES_LINE, SERIES_MARKERS):
+        svg = svg.replace(f'<g id="{gid}">', f'<g id="{gid}" filter="url(#{glow})">', 1)
+    start = svg.find(f'<g id="{SERIES_MARKERS}"')
+    if start != -1:
+        head, tail = svg[:start], svg[start:]
+        svg = head + tail.replace(f"fill: {color}", f"fill: url(#{orb})")
+    return svg.replace("</svg>", defs + "</svg>", 1)

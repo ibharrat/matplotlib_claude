@@ -43,7 +43,8 @@ button { font: inherit; }
 }
 /* The favicon's glowing orb (static/favicon.svg), redrawn in CSS so it takes the selected
    color (--accent). Same geometry and gradient stops as the SVG: a glow filling the box, and an
-   orb 62.5% of its size, lit from up-left. Highlight and shadow are mixed from the accent. */
+   orb 62.5% of its size, lit from up-left. Highlight and shadow are mixed from the accent.
+   Chart markers use the same shading: shade_series() in plots/theme.py. */
 .brand-dot {
   position: relative;
   width: 20px; height: 20px; flex-shrink: 0;

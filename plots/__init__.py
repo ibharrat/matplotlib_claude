@@ -10,7 +10,7 @@ from matplotlib.figure import Figure  # noqa: E402
 
 from . import matplotlib_basic  # noqa: E402,F401  (registers charts)
 from .registry import CHARTS  # noqa: E402
-from .theme import PALETTE, SURFACE, draw_empty, style_axes  # noqa: E402
+from .theme import PALETTE, SURFACE, draw_empty, shade_series, style_axes  # noqa: E402
 
 __all__ = ["CHARTS", "PALETTE", "PlotError", "parse_points", "parse_size", "render_svg"]
 
@@ -68,4 +68,4 @@ def render_svg(kind, xs, ys, *, color, title="", x_label="", y_label="", size=DE
     style_axes(ax, title=title, x_label=x_label, y_label=y_label)
     buf = io.StringIO()
     fig.savefig(buf, format="svg", facecolor=SURFACE)
-    return buf.getvalue()
+    return shade_series(buf.getvalue(), color)

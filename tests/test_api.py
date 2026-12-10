@@ -109,3 +109,21 @@ def test_series_are_tagged_for_animation(client, kind, tags):
     markers = svg[svg.index(f'id="{SERIES_MARKERS}"') :]
     xs = [float(x) for x in re.findall(r'<use [^>]*\bx="([\d.]+)"', markers)][: len(POINTS)]
     assert len(xs) == len(POINTS) and xs == sorted(xs)
+
+
+@pytest.mark.parametrize("kind", list(CHARTS))
+def test_series_is_shaded_like_the_logo(client, kind):
+    r = client.post("/api/plot", json={"points": POINTS, "kind": kind, "color": "orange"})
+    svg = r.json["svg"]
+    assert '<radialGradient id="series-orb-e76624"' in svg
+    assert 'filter id="series-glow-e76624"' in svg
+    if f'id="{SERIES_MARKERS}"' in svg:
+        markers = svg[svg.index(f'id="{SERIES_MARKERS}"') :]
+        assert "fill: url(#series-orb-e76624)" in markers
+        assert "fill: #e76624" not in markers
+
+
+def test_blank_chart_still_renders_with_shading_defs(client):
+    r = client.post("/api/plot", json={"points": []})
+    assert r.status_code == 200
+    assert r.json["svg"].rstrip().endswith("</svg>")
