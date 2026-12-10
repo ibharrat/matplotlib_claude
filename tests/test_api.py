@@ -4,7 +4,7 @@ import pytest
 
 from app import app
 from plots import CHARTS
-from plots.theme import SERIES_LINE, SERIES_MARKERS
+from plots.theme import PALETTE, SERIES_LINE, SERIES_MARKERS
 
 
 @pytest.fixture
@@ -127,3 +127,16 @@ def test_blank_chart_still_renders_with_shading_defs(client):
     r = client.post("/api/plot", json={"points": []})
     assert r.status_code == 200
     assert r.json["svg"].rstrip().endswith("</svg>")
+
+
+def test_color_picker_keeps_palette_order(client):
+    # The arrows step through data-palette; it must match PALETTE's order (JSON objects
+    # get their keys sorted, so it is sent as a list of pairs) and start on the shown color.
+    import html
+    import json
+
+    page = client.get("/").get_data(as_text=True)
+    sent = json.loads(html.unescape(re.search(r"data-palette='([^']*)'", page).group(1)))
+    assert sent == [list(item) for item in PALETTE.items()]
+    first = next(iter(PALETTE))
+    assert f'id="colorName" class="color-name">{first.capitalize()}<' in page

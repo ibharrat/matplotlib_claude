@@ -292,9 +292,9 @@ resetDialog.addEventListener("close", () => {
   typeSelect.focus();
 });
 
-// Color picker: shows one color; the arrows (or Left/Right keys) step through the palette, wrapping.
+// Color picker: shows one color (the first in PALETTE to start); the arrows (or Left/Right keys) step through the palette, wrapping.
 const picker = $(".color-picker");
-const palette = Object.entries(JSON.parse(picker.dataset.palette));
+const palette = JSON.parse(picker.dataset.palette); // [[name, hex], ...] in PALETTE order
 let colorIndex = 0;
 
 function stepColor(step) {

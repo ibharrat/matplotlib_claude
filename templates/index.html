@@ -50,7 +50,7 @@
           <span class="field-label" id="colorLabel">Color</span>
           <!-- One color at a time: the arrows (or Left/Right keys) step through the palette -->
           <div class="color-picker" role="group" aria-labelledby="colorLabel"
-               data-palette='{{ palette|tojson }}'>
+               data-palette='{{ palette.items()|list|tojson }}'>
             <button type="button" class="color-step prev" data-step="-1" aria-label="Previous color"></button>
             <span class="color-current" aria-live="polite">
               <span id="colorChip" class="swatch" style="--c: {{ palette.values()|first }}"></span>
