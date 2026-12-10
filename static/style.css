@@ -41,31 +41,17 @@ button { font: inherit; }
   display: flex; align-items: center; gap: 9px;
   font-weight: 800; font-size: 24px; letter-spacing: -0.3px; line-height: 1;
 }
-/* The favicon's glowing orb (static/favicon.svg), redrawn in CSS so it takes the selected
-   color (--accent). Same geometry and gradient stops as the SVG: a glow filling the box, and an
-   orb 62.5% of its size, lit from up-left. Highlight and shadow are mixed from the accent.
+/* The favicon's printed dot (static/favicon.svg), redrawn in CSS so it takes the selected color
+   (--accent). Same gradient stops as the SVG: a dark, matte disc with a faint highlight up-left,
+   deepening to the rim, and a tight shadow below, like a cut-out pasted on the page. No glow.
    Chart markers use the same shading: shade_series() in plots/theme.py. */
 .brand-dot {
-  position: relative;
-  width: 20px; height: 20px; flex-shrink: 0;
-  margin-left: -4px; /* the glow overhangs; keep the orb itself on the content edge */
-}
-.brand-dot::before, .brand-dot::after {
-  content: ""; position: absolute; border-radius: 50%;
-}
-.brand-dot::before { /* glow */
-  inset: 0;
-  background: radial-gradient(closest-side,
-    color-mix(in srgb, var(--accent) 75%, transparent) 0%,
-    color-mix(in srgb, var(--accent) 30%, transparent) 45%,
-    transparent 100%);
-}
-.brand-dot::after { /* orb */
-  inset: 18.75%;
-  background: radial-gradient(65% 65% at 40% 38%,
-    color-mix(in srgb, var(--accent) 60%, white) 0%,
-    var(--accent) 55%,
-    color-mix(in srgb, var(--accent) 80%, black) 100%);
+  width: 13px; height: 13px; flex-shrink: 0; border-radius: 50%;
+  background: radial-gradient(70% 70% at 38% 32%,
+    color-mix(in srgb, var(--accent) 92%, white) 0%,
+    color-mix(in srgb, var(--accent) 82%, black) 45%,
+    color-mix(in srgb, var(--accent) 40%, black) 100%);
+  box-shadow: 0 2px 3px rgb(0 0 0 / 0.8);
 }
 .tag {
   font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text-2);

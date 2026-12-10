@@ -78,36 +78,51 @@ def _mix(color, other, share):
 
 
 def shade_series(svg, color):
-    """Give the series the logo's look (static/favicon.svg, .brand-dot in style.css).
+    """Give the series a printed, cut-out look, like the logo (static/favicon.svg, .brand-dot).
 
-    matplotlib has no radial gradients, so this edits the finished SVG: each marker is filled
-    with the orb gradient (lit from up-left, darker at the rim) and the line and markers get a
-    soft glow in the series color. Only the series groups (SERIES_LINE, SERIES_MARKERS) change.
+    matplotlib has no gradients or filters, so this edits the finished SVG. Markers are filled
+    with a dark, matte radial gradient (a faint highlight up-left, deepening to the rim), and the
+    line and markers go through a "paper" filter: a fine grain like printed ink, a shaded lower
+    edge, and a tight dark shadow below, as if cut from a magazine page and pasted on. No glow.
+    Only the series groups (SERIES_LINE, SERIES_MARKERS) change.
     """
     viewbox = re.search(r'viewBox="([\d.\s-]+)"', svg).group(1)
-    # The glow region is the whole figure in user units: a box relative to the series would be
+    # The filter region is the whole figure in user units: a box relative to the series would be
     # empty for a flat line (zero height) and too tight around a single marker.
     x, y, w, h = viewbox.split()
     # ids carry the color, so an old and a new chart never share one while both are on the page
-    orb, glow = f"series-orb-{color[1:]}", f"series-glow-{color[1:]}"
+    ink, paper = f"series-ink-{color[1:]}", f"series-paper-{color[1:]}"
     defs = f"""<defs>
-  <radialGradient id="{orb}" cx="40%" cy="38%" r="65%">
-   <stop offset="0" stop-color="{_mix(color, "#ffffff", 0.4)}"/>
-   <stop offset="0.55" stop-color="{color}"/>
-   <stop offset="1" stop-color="{_mix(color, "#000000", 0.2)}"/>
+  <radialGradient id="{ink}" cx="38%" cy="32%" r="70%">
+   <stop offset="0" stop-color="{_mix(color, "#ffffff", 0.08)}"/>
+   <stop offset="0.45" stop-color="{_mix(color, "#000000", 0.18)}"/>
+   <stop offset="1" stop-color="{_mix(color, "#000000", 0.6)}"/>
   </radialGradient>
-  <filter id="{glow}" filterUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">
-   <feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="blur"/>
-   <feFlood flood-color="{color}" flood-opacity="0.6"/>
-   <feComposite in2="blur" operator="in" result="glow"/>
-   <feMerge><feMergeNode in="glow"/><feMergeNode in="SourceGraphic"/></feMerge>
+  <filter id="{paper}" filterUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}"
+   color-interpolation-filters="sRGB">
+   <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="noise"/>
+   <feColorMatrix in="noise" type="matrix" result="gray"
+    values="0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0.33 0.33 0.33 0 0  0 0 0 0 1"/>
+   <feComposite in="SourceGraphic" in2="gray" operator="arithmetic" k2="0.85" k3="0.24" k4="-0.1"
+    result="grainy"/>
+   <feComposite in="grainy" in2="SourceAlpha" operator="in" result="inked"/>
+   <feOffset in="SourceAlpha" dy="-1.2" result="raised"/>
+   <feComposite in="SourceAlpha" in2="raised" operator="out" result="lowerEdge"/>
+   <feFlood flood-color="#000000" flood-opacity="0.35"/>
+   <feComposite in2="lowerEdge" operator="in" result="edgeShade"/>
+   <feGaussianBlur in="SourceAlpha" stdDeviation="1.4"/>
+   <feOffset dy="2.2"/>
+   <feComponentTransfer result="shadow"><feFuncA type="linear" slope="0.8"/></feComponentTransfer>
+   <feMerge>
+    <feMergeNode in="shadow"/><feMergeNode in="inked"/><feMergeNode in="edgeShade"/>
+   </feMerge>
   </filter>
  </defs>
 """
     for gid in (SERIES_LINE, SERIES_MARKERS):
-        svg = svg.replace(f'<g id="{gid}">', f'<g id="{gid}" filter="url(#{glow})">', 1)
+        svg = svg.replace(f'<g id="{gid}">', f'<g id="{gid}" filter="url(#{paper})">', 1)
     start = svg.find(f'<g id="{SERIES_MARKERS}"')
     if start != -1:
         head, tail = svg[:start], svg[start:]
-        svg = head + tail.replace(f"fill: {color}", f"fill: url(#{orb})")
+        svg = head + tail.replace(f"fill: {color}", f"fill: url(#{ink})")
     return svg.replace("</svg>", defs + "</svg>", 1)

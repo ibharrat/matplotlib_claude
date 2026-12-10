@@ -8,7 +8,7 @@ from .theme import SERIES_LINE, SERIES_MARKERS
 def line(ax, xs, ys, color):
     lx, ly = zip(*sorted(zip(xs, ys, strict=True)), strict=True)
     (path,) = ax.plot(lx, ly, color=color, linewidth=2, solid_capstyle="round", zorder=2)
-    # Markers have no ring: theme.shade_series() shades each one like the logo's orb
+    # Markers have no ring: theme.shade_series() shades each one like a printed dot
     (markers,) = ax.plot(lx, ly, "o", color=color, markersize=10, markeredgewidth=0, zorder=3)
     path.set_gid(SERIES_LINE)
     markers.set_gid(SERIES_MARKERS)
