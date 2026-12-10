@@ -12,7 +12,8 @@ TEXT_SECONDARY = "#9c9c9c"
 GRID = "#262626"
 AXIS = "#3a3a3a"
 
-# Vivid series colors stepped for a dark surface, in fixed assignment order
+# Vivid series colors stepped for a dark surface, in fixed assignment order. The first six are
+# the series order; the rest widen the choice in the color picker. Names are common color names.
 PALETTE = {
     "blue": "#338ced",
     "orange": "#e76624",
@@ -22,12 +23,18 @@ PALETTE = {
     "violet": "#9887ef",
     "red": "#e5484d",
     "green": "#46a758",
-    "sky": "#1fa3d9",
-    "lime": "#8db600",
     "purple": "#b65fd6",
-    "coral": "#f2785a",
-    "teal": "#12a594",
-    "gold": "#e5a91a",
+    "coral": "#f47c6e",
+    "cyan": "#1cb8d6",
+    "indigo": "#5b6cf0",
+    "lime": "#8db600",
+    "gold": "#e8c22e",
+    "pink": "#f27bb5",
+    "crimson": "#d0284a",
+    "olive": "#a3a332",
+    "tan": "#c49a6c",
+    "mint": "#5fd3a3",
+    "peach": "#f6a77c",
 }
 
 matplotlib.rcParams.update(
