@@ -1,7 +1,7 @@
 # LivePlot
 
 A web app where the user enters data in the browser and gets Python-rendered visualizations back.
-Built incrementally: currently a single X/Y series rendered as a line or scatter plot.
+Built incrementally: currently a single X/Y series rendered as a line, scatter, bar, stem or stacked area chart.
 
 **Audience: everyday users who want to see their data as a chart.** The UI talks about charts and
 data, never about plotting libraries: no "matplotlib", "seaborn" or "plotly" in anything a user sees.
@@ -30,12 +30,12 @@ gunicorn doesn't run on Windows, so use `python app.py` locally; Railway uses gu
 - `plots/`: all chart code.
   - `__init__.py`: `parse_points()` (validation; raises `PlotError` with a message the user sees) and `render_svg()` (creates the figure, calls the chart's draw function, applies the theme, saves SVG). **Import each new chart module here.**
   - `registry.py`: `@register(key, label=, library=, name=)` decorator and the `CHARTS` dict. The UI's chart-type dropdown is generated from `CHARTS`, in registration order: `label` is a short name ("Line"), `name` the full name shown in the dropdown and the header tag next to LivePlot ("Line chart"; defaults to "<label> chart").
-  - `theme.py`: colors, `PALETTE`, rcParams, `style_axes()`, `draw_empty()` (the blank starting chart), `shade_series()` (dark matte gradient, paper grain and cut-out shadow on the series), and the `SERIES_LINE` / `SERIES_MARKERS` element ids.
-  - `matplotlib_basic.py`: `line`, `scatter`. Each draw function has the signature `draw(ax, xs, ys, color)`, sorts points by x, and tags its artists with `set_gid(SERIES_LINE)` / `set_gid(SERIES_MARKERS)` so the browser can animate them.
+  - `theme.py`: colors, `PALETTE`, rcParams, `style_axes()`, `draw_empty()` (the blank starting chart), `shade_series()` (dark matte gradient, paper grain and cut-out shadow on the series), and the `SERIES_LINE` / `SERIES_MARKERS` / `SERIES_SHAPES` element ids.
+  - `matplotlib_basic.py`: `line`, `scatter`, `bar`, `stem`, `stack` (stacked area). Each draw function has the signature `draw(ax, xs, ys, color)`, sorts points by x (`_sorted()`), and tags its artists so the browser can animate them: `SERIES_LINE` on the line, `SERIES_MARKERS` on the point markers, `SERIES_SHAPES` on a collection (stems) or one shape (the area), and `f"{SERIES_SHAPES}-{i}"` on each separate patch (bars). Bars are 80% of the closest x gap wide. The area's polygon starts with its two baseline corners, then follows the points, so adding a point only appends vertices.
 - `templates/index.html`: controls panel (chart-type dropdown, title and X/Y axis-name fields, color picker with prev/next arrows, data table whose read-only column headings mirror the axis names), the chart stage, and `#resetDialog`.
 - **Switching chart type clears the data.** If there are points, `app.js` snaps the dropdown back and opens `#resetDialog` ("Keep current chart" is focused; Esc cancels). Only on confirm does it apply the new type and call `clearData()`. Title and axis names are kept. With no data it switches straight away.
 - `static/app.js`: a `state` object (`kind`, `color`, `points`, starting empty). Redraws are debounced (300 ms) and the newest request wins; only rows with both cells filled are sent. The table is edited spreadsheet-style.
-  - **Animation:** JS never draws chart content; it only moves what matplotlib drew. From blank, `#series-line` draws on like a pen stroke and each `#series-markers` `<use>` pops in. On later renders, `morph()` slides each line vertex and marker from its old to its new position (matched by index in x order; new points start at the old last point). Skipped on resize and under `prefers-reduced-motion`. `path.simplify` is off in `theme.py` so every vertex survives.
+  - **Animation:** JS never draws chart content; it only moves what matplotlib drew. From blank, `#series-line` draws on like a pen stroke and each `#series-markers` `<use>` pops in. Each shape (every `<path>` under an id starting `series-shapes`) grows up from its first vertex, the baseline, left to right. On later renders, `morph()` slides each line vertex, marker and shape vertex from its old to its new position (matched by index in x order; new points, bars and stems start at the old last one). Skipped on resize and under `prefers-reduced-motion`. `path.simplify` is off in `theme.py` so every vertex survives.
 - `static/style.css`: dark theme tokens in `:root`.
 - `tests/test_api.py`: every registered chart is tested automatically (parametrized over `CHARTS`).
 
@@ -43,7 +43,7 @@ gunicorn doesn't run on Windows, so use `python app.py` locally; Railway uses gu
 1. Create a new module, or extend one, in `plots/`, and decorate the draw function with `@register(...)`.
 2. Import the module in `plots/__init__.py`.
 3. Run the tests. The new chart is tested and appears in the dropdown with no other changes. `library` is internal bookkeeping only; a test fails if it shows up in the page.
-4. To get the draw-on/morph animation, tag the series artists with `SERIES_LINE` / `SERIES_MARKERS` (see `matplotlib_basic.py`). Untagged charts still work; they just swap without animating.
+4. To get the draw-on/morph animation, tag the series artists with `SERIES_LINE` / `SERIES_MARKERS` / `SERIES_SHAPES` (see `matplotlib_basic.py`). Shapes morph vertex by vertex, so keep each shape's vertex order stable as points are added. Untagged charts still work; they just swap without animating.
 
 ## API contract
 `POST /api/plot`
@@ -60,7 +60,7 @@ On wide screens the page fits the window and `app.js` redraws when the chart are
 - **UI is black/dark gray, and only the data has color.** Page bg `#0a0a0a`, panels `#141414`, inputs `#1b1b1b`, borders `#262626`/`#353535`, text `#efefef` / `#9c9c9c` / `#6b6b6b`.
 - The chart surface must equal the panel color (`SURFACE` in `plots/theme.py` = `--surface` in CSS). Change both together.
 - Series colors are vivid values stepped for a dark background (blue `#338ced`, orange `#e76624`, aqua `#00a888`, yellow `#d28e05`, magenta `#e24d8b`, violet `#9887ef`, then 14 more in `PALETTE`, 20 in all, each a common color name and at least 3:1 contrast on the surface). The color control shows one color at a time with prev/next arrows (Left/Right keys too), wrapping around; don't lay out every swatch. When there are several series, assign them in this fixed order and never cycle colors. Never use a dual y-axis.
-- Chart styling: bold 3.5px lines, 13px markers with no ring (the series should feel substantial, like the user is making it), no top or right spines, faint grid, gray tick labels, left-aligned bold title.
+- Chart styling: bold 3.5px lines (3px stems), 13px markers with no ring, bars with no edge, area fill at 35% under its line (the series should feel substantial, like the user is making it), no top or right spines, faint grid, gray tick labels, left-aligned bold title.
 - **The series looks printed and cut out, not glowing.** `shade_series()` in `plots/theme.py` edits the finished SVG (matplotlib has no gradients or filters): markers get a dark, matte radial gradient (8% white at 38%/32%, 18% black at 45%, 60% black at the rim), and the line and markers a "paper" filter: fine ink grain, everything ~15% darker, a shaded lower edge and a tight dark shadow below, like a shape cut from a dark magazine page and pasted on. No glows. Keep it in step with `static/favicon.svg` and `.brand-dot` in `style.css`.
 - **Squared-off, strong look:** `--radius` 4px for panels, `--radius-sm` 2px for inputs, buttons, table and swatches (square color chip; only the brand dot is round). Panel and input borders use `#353535`. The `LivePlot` wordmark is 24px weight 800; section headings (CHART, DATA) are bold uppercase in the primary text color, field labels one step quieter. The chart title is 19pt bold. Keep the controls generously spaced (24px section padding, 42px table rows).
 - Text in SVGs stays as real text (`svg.fonttype = none`).

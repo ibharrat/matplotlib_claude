@@ -345,8 +345,10 @@ const NEXT_ON_ENTER = { "#title": () => $("#xLabel"), "#xLabel": () => $("#yLabe
 // ---------- Animation ----------
 // matplotlib draws every frame's chart; JS only moves what it drew between two renders.
 // plots/theme.py tags the series: #series-line is one <path> through the points (sorted by x),
-// #series-markers holds one <use x y> per point. The first points draw on like a pen stroke;
-// after that the line morphs vertex by vertex, and new points grow out of the last old one.
+// #series-markers holds one <use x y> per point, and each <path> under an id starting
+// "series-shapes" is a bar, stem or area. The first points draw on like a pen stroke (shapes grow
+// up from their baseline); after that everything morphs vertex by vertex, and new points, bars
+// or stems grow out of the last old one.
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const DRAW_MS = 900;
 const MORPH_MS = 550;
@@ -354,17 +356,26 @@ let morphFrame = null;
 
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
 
+// The vertices of a matplotlib path ("M x y L x y ... [z]"), as [x, y] pairs
+function vertices(path) {
+  const nums = (path?.getAttribute("d").match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+  const pts = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
+  return pts;
+}
+
+const shapePaths = (svg) => [...svg.querySelectorAll('[id^="series-shapes"] path')];
+const isEmpty = (geo) => !geo || (!geo.line.length && !geo.marks.length && !geo.shapes.length);
+
 function readGeometry(svg) {
   if (!svg) return null;
-  const path = svg.querySelector("#series-line path");
-  const nums = (path?.getAttribute("d").match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? []).map(Number);
-  const line = [];
-  for (let i = 0; i + 1 < nums.length; i += 2) line.push([nums[i], nums[i + 1]]);
+  const line = vertices(svg.querySelector("#series-line path"));
   const marks = [...svg.querySelectorAll("#series-markers use")].map((u) => [
     Number(u.getAttribute("x")),
     Number(u.getAttribute("y")),
   ]);
-  return { viewBox: svg.getAttribute("viewBox"), line, marks };
+  const shapes = shapePaths(svg).map(vertices);
+  return { viewBox: svg.getAttribute("viewBox"), line, marks, shapes };
 }
 
 function showChart(svgText) {
@@ -374,8 +385,8 @@ function showChart(svgText) {
   const svg = chartEl.querySelector("svg");
   if (reduceMotion.matches || !svg) return;
   const after = readGeometry(svg);
-  if (!after.line.length && !after.marks.length) return; // blank chart
-  if (!before || (!before.line.length && !before.marks.length)) return drawOn(svg, after);
+  if (isEmpty(after)) return; // blank chart
+  if (isEmpty(before)) return drawOn(svg, after);
   if (before.viewBox !== after.viewBox) return; // chart area resized: just swap
   morph(svg, before, after);
 }
@@ -412,7 +423,22 @@ function drawOn(svg, geo) {
   } else {
     marks.forEach((m, i) => pop(m, Math.min(i * 40, 600)));
   }
+  // Each shape grows out of its baseline (its first vertex), one after another left to right
+  const shapes = shapePaths(svg);
+  shapes.forEach((el, i) => {
+    el.style.transformBox = "view-box";
+    el.style.transformOrigin = `0 ${geo.shapes[i][0]?.[1] ?? 0}px`;
+    el.animate([{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }], {
+      duration: shapes.length > 1 ? 520 : DRAW_MS,
+      delay: shapes.length > 1 ? (i / shapes.length) * DRAW_MS * 0.6 : 0,
+      easing: "cubic-bezier(.2, .9, .3, 1.15)", // slight overshoot, like the markers' pop
+      fill: "backwards",
+    });
+  });
 }
+
+// "M x y L x y ..." through pts, closed if the original path was
+const toPath = (pts, closed) => pts.map((p, i) => `${i ? "L" : "M"} ${p.join(" ")}`).join(" ") + (closed ? " z" : "");
 
 // Data changed: slide every vertex and marker from where it was to where it now is
 function morph(svg, before, after) {
@@ -423,6 +449,10 @@ function morph(svg, before, after) {
   const from = (old, now) => now.map((p, i) => old[i] ?? old.at(-1) ?? p); // new ones start at the old end
   const lineFrom = from(oldLine, after.line);
   const markFrom = from(oldMarks, after.marks);
+  // Shapes match by position too; a new bar or stem slides out of the last old one
+  const shapes = shapePaths(svg);
+  const closed = shapes.map((el) => /z\s*$/i.test(el.getAttribute("d")));
+  const shapeFrom = after.shapes.map((pts, i) => from(before.shapes[i] ?? before.shapes.at(-1) ?? [], pts));
   marks.forEach((m, i) => {
     if (i >= oldMarks.length) pop(m, MORPH_MS * 0.35);
   });
@@ -433,11 +463,11 @@ function morph(svg, before, after) {
     const t = Math.min(1, (now - t0) / MORPH_MS);
     const e = easeOutCubic(t);
     if (path && after.line.length) {
-      path.setAttribute(
-        "d",
-        after.line.map((p, i) => `${i ? "L" : "M"} ${lerp(lineFrom[i], p, e).join(" ")}`).join(" ")
-      );
+      path.setAttribute("d", toPath(after.line.map((p, i) => lerp(lineFrom[i], p, e))));
     }
+    shapes.forEach((el, s) => {
+      el.setAttribute("d", toPath(after.shapes[s].map((p, i) => lerp(shapeFrom[s][i], p, e)), closed[s]));
+    });
     marks.forEach((m, i) => {
       const [x, y] = lerp(markFrom[i], after.marks[i], e);
       m.setAttribute("x", x);

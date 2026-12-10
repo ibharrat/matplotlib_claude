@@ -1,10 +1,11 @@
 import re
+from itertools import pairwise
 
 import pytest
 
 from app import app
 from plots import CHARTS
-from plots.theme import PALETTE, SERIES_LINE, SERIES_MARKERS
+from plots.theme import PALETTE, SERIES_LINE, SERIES_MARKERS, SERIES_SHAPES
 
 
 @pytest.fixture
@@ -99,7 +100,12 @@ def test_no_points_draws_a_blank_chart(client, kind):
 # The browser animates these tagged elements (static/app.js)
 @pytest.mark.parametrize(
     "kind, tags",
-    [("line", [SERIES_LINE, SERIES_MARKERS]), ("scatter", [SERIES_MARKERS])],
+    [
+        ("line", [SERIES_LINE, SERIES_MARKERS]),
+        ("scatter", [SERIES_MARKERS]),
+        ("stem", [SERIES_SHAPES, SERIES_MARKERS]),
+        ("stack", [SERIES_SHAPES, SERIES_LINE, SERIES_MARKERS]),
+    ],
 )
 def test_series_are_tagged_for_animation(client, kind, tags):
     svg = client.post("/api/plot", json={"points": POINTS, "kind": kind}).json["svg"]
@@ -140,3 +146,41 @@ def test_color_picker_keeps_palette_order(client):
     assert sent == [list(item) for item in PALETTE.items()]
     first = next(iter(PALETTE))
     assert f'id="colorName" class="color-name">{first.capitalize()}<' in page
+
+
+def _shape_paths(svg):
+    """The d attribute of every path in a SERIES_SHAPES group, in document order."""
+    groups = re.findall(rf'<g id="{SERIES_SHAPES}[^"]*"[^>]*>(.*?)</g>', svg, re.S)
+    return [d for g in groups for d in re.findall(r'<path d="([^"]*)"', g)]
+
+
+def _xs_of(d):
+    return [float(n) for n in re.findall(r"[ML] ([-\d.]+)", d)]
+
+
+@pytest.mark.parametrize("kind", ["bar", "stem"])
+def test_one_shape_per_point_in_x_order(client, kind):
+    # The browser slides bars and stems by position, so there is one per point, left to right
+    svg = client.post("/api/plot", json={"points": POINTS, "kind": kind}).json["svg"]
+    shapes = _shape_paths(svg)
+    assert len(shapes) == len(POINTS)
+    lefts = [min(_xs_of(d)) for d in shapes]
+    assert lefts == sorted(lefts)
+    assert 'filter="url(#series-paper-' in svg[svg.index(f'id="{SERIES_SHAPES}') - 20 :]
+
+
+def test_bars_fit_any_x_spacing(client):
+    # Bars are 80% of the closest gap between x values, so they never overlap
+    points = [{"x": "0.1", "y": "1"}, {"x": "0.2", "y": "2"}, {"x": "0.4", "y": "3"}]
+    svg = client.post("/api/plot", json={"points": points, "kind": "bar"}).json["svg"]
+    spans = sorted((min(xs), max(xs)) for xs in map(_xs_of, _shape_paths(svg)))
+    assert all(a[1] < b[0] for a, b in pairwise(spans))
+
+
+def test_stacked_area_starts_with_its_baseline(client):
+    # The fill polygon begins with its two baseline corners and then follows the points,
+    # so adding a point only appends vertices (the browser morphs it vertex by vertex)
+    svg = client.post("/api/plot", json={"points": POINTS, "kind": "stack"}).json["svg"]
+    (area,) = _shape_paths(svg)
+    n_vertices = len(re.findall(r"[ML] ", area))
+    assert n_vertices == len(POINTS) + 2
