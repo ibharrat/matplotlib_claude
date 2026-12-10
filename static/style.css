@@ -17,6 +17,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* beats display rules like .field's grid */
 
 body {
   margin: 0;
@@ -67,8 +68,10 @@ button { font: inherit; }
   padding: 24px 32px 32px;
   align-items: start;
 }
+/* Charts with layers have more columns: a wider panel fits X and two layers without scrolling */
+.layout.wide-controls { grid-template-columns: 430px 1fr; }
 @media (max-width: 900px) {
-  .layout { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
+  .layout, .layout.wide-controls { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
 }
 
 .panel {
@@ -117,10 +120,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 /* ---------- Chart setup: title, axis names, type, color ---------- */
 .chart-setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .field { display: grid; gap: 8px; min-width: 0; }
-.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 #title { font-weight: 700; font-size: 15px; }
 
-/* Small X / Y badge: ties each axis-name field to its column in the data table */
+/* Small X / Y badge in a column heading: says which axis the column is on */
 .axis-tag {
   display: inline-flex; align-items: center; justify-content: center;
   width: 17px; height: 17px; border-radius: var(--radius-sm);
@@ -192,20 +194,22 @@ option { color: var(--text); background: var(--surface-2); font-weight: 400; }
 /* ---------- Data ---------- */
 .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 
-/* Spreadsheet-style grid: shared borders, no gaps */
+/* Spreadsheet-style grid: shared borders, no gaps. app.js sets --tracks to the chart's columns;
+   with many layers the table is wider than the panel and scrolls sideways, heading and all. */
 .grid {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  overflow: hidden;
+  overflow-x: auto; overflow-y: hidden;
 }
 .grid-head, .row {
   display: grid;
-  grid-template-columns: 40px 1fr 1fr 34px;
+  grid-template-columns: var(--tracks, 40px 1fr 1fr 34px);
   align-items: stretch;
+  min-width: var(--min-width, 0);
 }
 /* Header: read-only labels on the panel color. Cells below: input-colored, so they read as fields. */
 .grid-head { height: 40px; border-bottom: 1px solid var(--border-strong); }
-.rows { max-height: 440px; overflow-y: auto; background: var(--surface-2); }
+.rows { max-height: 440px; overflow-y: auto; overflow-x: hidden; background: var(--surface-2); min-width: var(--min-width, 0); }
 .row + .row { border-top: 1px solid var(--border); }
 
 .idx {
@@ -215,17 +219,40 @@ option { color: var(--text); background: var(--surface-2); font-weight: 400; }
 }
 .grid-head .idx { font-weight: 700; color: var(--text-2); }
 
-/* Column headings line up with the cell text below (same 14px inset) */
+/* Column headings line up with the cell text below (same 14px inset). Each name is an input:
+   it reads as a heading, and shows it can be edited on hover and focus. */
 .col-head {
+  position: relative;
   display: flex; align-items: center; gap: 8px; min-width: 0;
-  padding: 0 14px;
+  padding: 0 8px 0 14px;
   border-right: 1px solid var(--border);
 }
-.col-head + .col-head { border-right: 0; }
-.col-name {
-  font-size: 13px; font-weight: 700; color: var(--text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.col-head:nth-last-child(2) { border-right: 0; }
+.grid .col-name {
+  flex: 1; min-width: 0; height: 28px; padding: 0 4px; margin-left: -4px;
+  font-size: 13px; font-weight: 700; line-height: 28px; color: var(--text);
+  background: transparent; border: 0; border-radius: var(--radius-sm);
+  text-overflow: ellipsis;
 }
+.grid .col-name:hover { background: #202020; }
+.grid .col-name:focus { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--accent); }
+/* A layer's color, in its heading */
+.layer-chip {
+  width: 12px; height: 12px; flex-shrink: 0; border-radius: var(--radius-sm); background: var(--c);
+}
+.remove-layer, .add-layer {
+  background: transparent; border: 0; padding: 0; cursor: pointer; color: var(--text-3);
+}
+/* Takes no room in the heading: it appears over its right end on hover */
+.remove-layer {
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 22px; font-size: 15px; background: var(--surface);
+  opacity: 0; transition: opacity .1s, color .1s;
+}
+.col-head:hover .remove-layer, .col-head:focus-within .remove-layer { opacity: 1; }
+.remove-layer:hover { color: var(--danger); }
+.add-layer { font-size: 20px; font-weight: 400; }
+.add-layer:hover { color: var(--text); background: #202020; }
 
 .grid input {
   border: 0;
@@ -237,9 +264,9 @@ option { color: var(--text); background: var(--surface-2); font-weight: 400; }
   font-size: 15px;
   box-shadow: none;
 }
-.grid input[data-k="x"] { border-right: 1px solid var(--border); }
-.grid input:hover { background: #202020; }
-.grid input:focus {
+.row input:not(:last-of-type) { border-right: 1px solid var(--border); }
+.row input:hover { background: #202020; }
+.row input:focus {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }

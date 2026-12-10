@@ -1,68 +1,155 @@
 // ---------- State ----------
-// points always ends with one empty "ghost" row, so there's always somewhere to type.
+// Each chart type declares the data it needs as table columns (plots/registry.py, sent in
+// #chartSpecs): a bar chart asks for a category and a value, a stacked area chart for an X value
+// and one column per layer. The table, the text view and the request all follow those columns.
+// rows always ends with one empty "ghost" row, so there's always somewhere to type.
+const SPECS = Object.fromEntries(JSON.parse(document.querySelector("#chartSpecs").textContent).map((s) => [s.key, s]));
+
 const state = {
   kind: document.querySelector("#chartType").value,
   color: "blue",
   mode: "table",
-  points: [], // starts blank: the chart forms as the user types
+  rows: [], // [{column key: text}], starts blank: the chart forms as the user types
+  headings: {}, // column key -> the name the user gave it (names the axis)
+  layers: [], // layer names, for charts with layers; their cells are keyed l0, l1, ...
 };
 
 const $ = (sel) => document.querySelector(sel);
 const rowsEl = $("#rows");
+const headEl = $("#gridHead");
 const chartEl = $("#chart");
 const errorEl = $("#error");
 const textEl = $("#dataText");
 
-const isBlank = (p) => p.x.trim() === "" && p.y.trim() === "";
+const spec = () => SPECS[state.kind];
 const isNumber = (v) => v.trim() !== "" && Number.isFinite(Number(v));
-const filledPoints = () => state.points.filter((p) => !isBlank(p));
+const filled = (v) => (v ?? "").trim() !== "";
+
+// Layers take the series colors in fixed order: the first six of the palette
+const SERIES_COLORS = JSON.parse($(".color-picker").dataset.palette).slice(0, 6).map(([, hex]) => hex);
+
+// Every column of the table, in order: the chart's own, then one per layer
+function columns() {
+  const s = spec();
+  const fixed = s.columns.map((c) => ({ ...c }));
+  const layers = state.layers.map((name, i) => ({
+    key: `l${i}`, name: `${s.layers.name} ${i + 1}`, type: "number", layer: i, hint: "e.g. 12",
+  }));
+  return [...fixed, ...layers];
+}
+const headingOf = (col) => (col.layer === undefined ? state.headings[col.key] : state.layers[col.layer]) ?? col.name;
+
+const isBlank = (row) => columns().every((c) => !filled(row[c.key]));
+const filledRows = () => state.rows.filter((r) => !isBlank(r));
+// A row is sent once every column it needs has something in it (for layers, any one of them),
+// so half-typed rows don't flash an error
+function isComplete(row) {
+  const cols = columns();
+  const fixed = cols.filter((c) => c.layer === undefined);
+  const layers = cols.filter((c) => c.layer !== undefined);
+  return fixed.every((c) => filled(row[c.key])) && (!layers.length || layers.some((c) => filled(row[c.key])));
+}
+
+// Fresh table for the current chart type: its starting column names and layers, no rows
+function resetTable() {
+  const s = spec();
+  state.headings = Object.fromEntries(s.columns.map((c) => [c.key, c.name]));
+  state.layers = s.layers ? Array.from({ length: s.layers.start }, (_, i) => `${s.layers.name} ${i + 1}`) : [];
+  state.rows = [];
+  textEl.value = "";
+}
 
 function ensureGhostRow() {
   // Drop extra trailing blanks, then keep exactly one empty row at the end
-  while (state.points.length > 1 && isBlank(state.points.at(-1)) && isBlank(state.points.at(-2))) {
-    state.points.pop();
-  }
-  if (state.points.length === 0 || !isBlank(state.points.at(-1))) {
-    state.points.push({ x: "", y: "" });
-  }
+  while (state.rows.length > 1 && isBlank(state.rows.at(-1)) && isBlank(state.rows.at(-2))) state.rows.pop();
+  if (state.rows.length === 0 || !isBlank(state.rows.at(-1))) state.rows.push({});
 }
 
 // ---------- Table view ----------
-function rowHtml(i) {
-  return `
-    <span class="idx">${i + 1}</span>
-    <input inputmode="decimal" autocomplete="off" data-i="${i}" data-k="x" aria-label="X, row ${i + 1}">
-    <input inputmode="decimal" autocomplete="off" data-i="${i}" data-k="y" aria-label="Y, row ${i + 1}">
-    <button type="button" class="remove" data-i="${i}" tabindex="-1" aria-label="Remove row ${i + 1}">×</button>`;
+const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+// The table's grid: row number, one track per column, and the remove / add-layer column
+function layoutGrid() {
+  const n = columns().length;
+  const tracks = `40px repeat(${n}, minmax(96px, 1fr)) 34px`;
+  $("#tableView").style.setProperty("--tracks", tracks);
+  $("#tableView").style.setProperty("--min-width", `${74 + n * 96}px`);
 }
 
-function renderRows() {
+// Headings are inputs: renaming a column renames its axis (or its layer, in the legend)
+function renderHead() {
+  const s = spec();
+  const cols = columns();
+  headEl.innerHTML =
+    '<span class="idx">#</span>' +
+    cols
+      .map((c) => {
+        const badge =
+          c.layer !== undefined
+            ? `<span class="layer-chip" style="--c: ${SERIES_COLORS[c.layer]}"></span>`
+            : c.tag
+              ? `<span class="axis-tag">${c.tag}</span>`
+              : "";
+        const remove =
+          c.layer !== undefined && state.layers.length > 1
+            ? `<button type="button" class="remove-layer" data-layer="${c.layer}" aria-label="Remove ${esc(headingOf(c))}">×</button>`
+            : "";
+        return `<span class="col-head">${badge}<input class="col-name" data-col="${c.key}" value="${esc(headingOf(c))}"
+          placeholder="${esc(c.name)}" autocomplete="off" spellcheck="false" aria-label="Name of column ${esc(c.name)}">${remove}</span>`;
+      })
+      .join("") +
+    (s.layers && state.layers.length < s.layers.max
+      ? `<button type="button" class="add-layer" title="Add a layer" aria-label="Add a layer">+</button>`
+      : "<span></span>");
+}
+
+function rowHtml(i) {
+  const cols = columns();
+  return (
+    `<span class="idx">${i + 1}</span>` +
+    cols
+      .map(
+        (c) => `<input ${c.type === "number" ? 'inputmode="decimal"' : ""} autocomplete="off" data-i="${i}" data-k="${c.key}"
+          aria-label="${esc(headingOf(c))}, row ${i + 1}">`
+      )
+      .join("") +
+    `<button type="button" class="remove" data-i="${i}" tabindex="-1" aria-label="Remove row ${i + 1}">×</button>`
+  );
+}
+
+function addRowEl(i) {
+  const row = document.createElement("div");
+  row.className = "row";
+  row.innerHTML = rowHtml(i);
+  row.querySelectorAll("input").forEach((inp) => (inp.value = state.rows[i][inp.dataset.k] ?? ""));
+  rowsEl.appendChild(row);
+}
+
+function renderTable() {
   ensureGhostRow();
+  layoutGrid();
+  renderHead();
   rowsEl.innerHTML = "";
-  state.points.forEach((p, i) => {
-    const row = document.createElement("div");
-    row.className = "row";
-    row.innerHTML = rowHtml(i);
-    row.querySelector('[data-k="x"]').value = p.x;
-    row.querySelector('[data-k="y"]').value = p.y;
-    rowsEl.appendChild(row);
-  });
+  state.rows.forEach((_, i) => addRowEl(i));
   refreshRowMarks();
 }
 
-// Ghost-row styling, placeholders, invalid cells, and the point count
+// Ghost-row styling, placeholders, invalid cells, and the row count
 function refreshRowMarks() {
-  const last = state.points.length - 1;
+  const last = state.rows.length - 1;
+  const cols = Object.fromEntries(columns().map((c) => [c.key, c]));
   rowsEl.querySelectorAll(".row").forEach((row, i) => {
-    const ghost = i === last && isBlank(state.points[i]);
+    const ghost = i === last && isBlank(state.rows[i]);
     row.classList.toggle("ghost", ghost);
     row.querySelectorAll("input").forEach((inp) => {
-      inp.placeholder = ghost ? `Add ${inp.dataset.k}` : "";
-      inp.classList.toggle("invalid", inp.value.trim() !== "" && !isNumber(inp.value));
+      const col = cols[inp.dataset.k];
+      inp.placeholder = ghost ? col.hint || `Add ${headingOf(col).toLowerCase() || "value"}` : "";
+      inp.classList.toggle("invalid", col.type === "number" && filled(inp.value) && !isNumber(inp.value));
     });
   });
-  const n = filledPoints().length;
-  $("#count").textContent = n ? `${n} point${n === 1 ? "" : "s"}` : "";
+  const n = filledRows().length;
+  const unit = spec().unit;
+  $("#count").textContent = n ? `${n} ${unit}${n === 1 ? "" : "s"}` : "";
 }
 
 function cell(i, k) {
@@ -70,25 +157,22 @@ function cell(i, k) {
 }
 
 function focusCell(i, k) {
-  const el = cell(i, k);
+  const el = cell(i, k ?? columns()[0].key);
   if (!el) return;
   el.focus();
   el.select();
-  el.scrollIntoView({ block: "nearest" });
+  el.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 rowsEl.addEventListener("input", (e) => {
   const { i, k } = e.target.dataset;
   if (i === undefined) return;
-  state.points[i][k] = e.target.value;
+  state.rows[i][k] = e.target.value;
 
   // Typing into the ghost row: append a fresh ghost row below it, without a full re-render
-  if (Number(i) === state.points.length - 1 && !isBlank(state.points[i])) {
-    state.points.push({ x: "", y: "" });
-    const row = document.createElement("div");
-    row.className = "row";
-    row.innerHTML = rowHtml(state.points.length - 1);
-    rowsEl.appendChild(row);
+  if (Number(i) === state.rows.length - 1 && !isBlank(state.rows[i])) {
+    state.rows.push({});
+    addRowEl(state.rows.length - 1);
   }
   refreshRowMarks();
   schedule();
@@ -98,13 +182,16 @@ rowsEl.addEventListener("keydown", (e) => {
   const { i: iStr, k } = e.target.dataset;
   if (iStr === undefined) return;
   const i = Number(iStr);
-  const last = state.points.length - 1;
+  const last = state.rows.length - 1;
+  const keys = columns().map((c) => c.key);
+  const col = keys.indexOf(k);
 
+  // Enter moves across the row, then to the start of the next one (Shift+Enter goes up)
   if (e.key === "Enter") {
     e.preventDefault();
     if (e.shiftKey) return focusCell(Math.max(0, i - 1), k);
-    if (k === "x") return focusCell(i, "y");
-    return focusCell(Math.min(i + 1, last), "x");
+    if (col < keys.length - 1) return focusCell(i, keys[col + 1]);
+    return focusCell(Math.min(i + 1, last), keys[0]);
   }
   if (e.key === "ArrowDown") {
     e.preventDefault();
@@ -115,19 +202,19 @@ rowsEl.addEventListener("keydown", (e) => {
     return focusCell(Math.max(0, i - 1), k);
   }
   // Backspace in an empty row removes it and jumps back up
-  if (e.key === "Backspace" && isBlank(state.points[i]) && i > 0) {
+  if (e.key === "Backspace" && isBlank(state.rows[i]) && i > 0) {
     e.preventDefault();
-    state.points.splice(i, 1);
-    renderRows();
-    focusCell(i - 1, "y");
+    state.rows.splice(i, 1);
+    renderTable();
+    focusCell(i - 1, keys.at(-1));
     schedule();
   }
 });
 
 rowsEl.addEventListener("click", (e) => {
   if (!e.target.classList.contains("remove")) return;
-  state.points.splice(Number(e.target.dataset.i), 1);
-  renderRows();
+  state.rows.splice(Number(e.target.dataset.i), 1);
+  renderTable();
   schedule();
 });
 
@@ -138,78 +225,136 @@ rowsEl.addEventListener("paste", (e) => {
   const text = e.clipboardData.getData("text");
   if (!/[\n\t,;]|\S\s+\S/.test(text.trim())) return; // single value: normal paste
   e.preventDefault();
-  const { points, labels } = parseText(text);
-  if (!points.length) return;
+  const rows = applyText(text);
+  if (!rows.length) return;
   const start = Number(i);
-  state.points.splice(start, points.length, ...points);
-  applyLabels(labels);
-  renderRows();
-  focusCell(Math.min(start + points.length, state.points.length - 1), "x");
+  state.rows.splice(start, rows.length, ...rows);
+  renderTable();
+  focusCell(Math.min(start + rows.length, state.rows.length - 1));
   schedule(0);
 });
 
-// ---------- Text view ----------
-// One point per line. Separators: comma, tab, semicolon, or spaces.
-// A single number per line is treated as y, with x counting 1, 2, 3...
-// A first line with no numbers (a CSV header) becomes the axis labels.
-function parseText(text) {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  let labels = null;
-  if (lines.length) {
-    const first = lines[0].split(/\s*[,;\t]\s*|\s+/).filter(Boolean);
-    if (first.length && first.every((v) => !isNumber(v))) {
-      labels = first;
-      lines.shift();
-    }
+// Renaming a column: the axis (or legend) follows as you type
+headEl.addEventListener("input", (e) => {
+  const key = e.target.dataset.col;
+  if (!key) return;
+  const layer = /^l\d+$/.test(key) ? Number(key.slice(1)) : null;
+  if (layer !== null) state.layers[layer] = e.target.value;
+  else state.headings[key] = e.target.value;
+  refreshRowMarks();
+  schedule();
+});
+
+headEl.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !e.target.dataset.col) return;
+  e.preventDefault();
+  focusCell(0, e.target.dataset.col);
+});
+
+headEl.addEventListener("click", (e) => {
+  if (e.target.classList.contains("add-layer")) {
+    state.layers.push(`${spec().layers.name} ${state.layers.length + 1}`);
+    renderTable();
+    const input = headEl.querySelector(`[data-col="l${state.layers.length - 1}"]`);
+    input.focus();
+    input.select();
+    schedule(0);
   }
-  const points = lines.map((line, n) => {
-    const parts = line.split(/\s*[,;\t]\s*|\s+/).filter(Boolean);
-    if (parts.length === 1) return { x: String(n + 1), y: parts[0] };
-    return { x: parts[0], y: parts[1] };
+  if (e.target.classList.contains("remove-layer")) {
+    removeLayer(Number(e.target.dataset.layer));
+  }
+});
+
+// Drop layer n and shift the later layers' cells down one key (l3 -> l2, ...)
+function removeLayer(n) {
+  const count = state.layers.length;
+  state.layers.splice(n, 1);
+  state.rows.forEach((row) => {
+    for (let j = n; j < count - 1; j++) row[`l${j}`] = row[`l${j + 1}`];
+    delete row[`l${count - 1}`];
   });
-  return { points, labels };
+  state.rows = state.rows.filter((r, i) => i === state.rows.length - 1 || !isBlank(r));
+  renderTable();
+  schedule(0);
 }
 
-function applyLabels(labels) {
-  if (!labels) return;
-  if (labels.length >= 2) {
-    $("#xLabel").value = labels[0];
-    $("#yLabel").value = labels[1];
-  } else {
-    $("#yLabel").value = labels[0];
+// ---------- Text view ----------
+// One row per line, cells in column order. Separators: comma, tab or semicolon; or spaces when a
+// line has none of those (then a text first column takes every word but the numbers at the end).
+// A line of just one value is that row's last number, with the first column counting 1, 2, 3...
+// A first line whose number cells aren't numbers (a CSV header) names the columns.
+// For a chart with layers, every value after the fixed columns is a layer.
+function splitLine(line, fixedCols) {
+  if (/[,;\t]/.test(line)) return line.split(/\s*[,;\t]\s*/);
+  const words = line.split(/\s+/);
+  if (fixedCols[0]?.type !== "text" || words.length < 2) return words;
+  let n = words.length;
+  while (n > 1 && isNumber(words[n - 1])) n--; // trailing numbers are the other cells
+  return [words.slice(0, n).join(" "), ...words.slice(n)];
+}
+
+// Parse text into rows for the current chart, adopting a header line's names and, for a chart
+// with layers, as many layers as the widest line has (within its limits)
+function applyText(text) {
+  const s = spec();
+  const fixed = s.columns;
+  let lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => splitLine(l, fixed));
+  if (s.layers && lines.length) {
+    const widest = Math.max(...lines.map((parts) => parts.length - fixed.length));
+    const count = Math.min(Math.max(widest, 1), s.layers.max);
+    while (state.layers.length < count) state.layers.push(`${s.layers.name} ${state.layers.length + 1}`);
+    if (state.layers.length > count) state.layers.length = count;
   }
-  syncColumnHeads();
+  const cols = columns();
+  const header = lines[0];
+  if (header && header.length > 1 && cols.every((c, j) => c.type !== "number" || !isNumber(header[j] ?? ""))) {
+    cols.forEach((c, j) => {
+      if (header[j] === undefined) return;
+      if (c.layer !== undefined) state.layers[c.layer] = header[j];
+      else state.headings[c.key] = header[j];
+    });
+    lines = lines.slice(1);
+  }
+  return lines.map((parts, n) => {
+    if (parts.length === 1 && cols.length > 1) parts = [String(n + 1), parts[0]]; // just a value
+    return Object.fromEntries(cols.map((c, j) => [c.key, parts[j] ?? ""]));
+  });
 }
 
-// The table's column headings mirror the axis names (shown as the axis letter when blank)
-function syncColumnHeads() {
-  $("#xHead").textContent = $("#xLabel").value.trim() || "x";
-  $("#yHead").textContent = $("#yLabel").value.trim() || "y";
-}
-
-function pointsToText() {
-  return filledPoints().map((p) => `${p.x}, ${p.y}`).join("\n");
+function rowsToText() {
+  const cols = columns();
+  const lines = [cols.map(headingOf).join(", "), ...filledRows().map((r) => cols.map((c) => r[c.key] ?? "").join(", "))];
+  return filledRows().length ? lines.join("\n") : "";
 }
 
 textEl.addEventListener("input", () => {
-  const { points, labels } = parseText(textEl.value);
-  state.points = points;
-  applyLabels(labels);
+  state.rows = applyText(textEl.value);
+  $("#hint").innerHTML = hints("text"); // a header line may have renamed the columns
   ensureGhostRow();
   refreshRowMarks();
   schedule();
 });
 
 // ---------- Mode toggle ----------
-const HINTS = {
-  table:
-    '<span class="hint-item"><kbd>Enter</kbd> next</span>' +
-    '<span class="hint-item"><kbd>↑↓</kbd> move</span>' +
-    '<span class="hint-item">Paste from Excel</span>',
-  text:
-    '<span class="hint-item">One per line: <kbd>x, y</kbd></span>' +
-    '<span class="hint-item">or just y values</span>',
-};
+function hints(mode) {
+  if (mode === "table") {
+    return (
+      '<span class="hint-item"><kbd>Enter</kbd> next</span>' +
+      '<span class="hint-item"><kbd>↑↓</kbd> move</span>' +
+      '<span class="hint-item">Paste from Excel</span>'
+    );
+  }
+  const names = columns().map(headingOf).join(", ");
+  return `<span class="hint-item">One row per line: <kbd>${esc(names)}</kbd></span>` +
+    '<span class="hint-item">A first line of names labels the columns</span>';
+}
+
+function textPlaceholder() {
+  const s = spec();
+  if (s.key === "bar") return "Apples, 12\nPears, 7\nPlums, 9";
+  if (s.layers) return "Year, Rent, Food\n2022, 900, 400\n2023, 950, 420\n2024, 1000, 460";
+  return "1, 2\n2, 3.5\n3, 3";
+}
 
 function setMode(mode) {
   state.mode = mode;
@@ -220,12 +365,13 @@ function setMode(mode) {
   });
   $("#tableView").hidden = mode !== "table";
   $("#textView").hidden = mode !== "text";
-  $("#hint").innerHTML = HINTS[mode];
+  $("#hint").innerHTML = hints(mode);
   if (mode === "text") {
-    textEl.value = pointsToText();
+    textEl.placeholder = textPlaceholder();
+    textEl.value = rowsToText();
     textEl.focus();
   } else {
-    renderRows();
+    renderTable();
   }
 }
 
@@ -233,45 +379,44 @@ document.querySelectorAll(".mode-toggle button").forEach((b) =>
   b.addEventListener("click", () => setMode(b.dataset.mode))
 );
 
-// Empty the data (table and text view); the chart goes back to blank
+// Empty the data (table and text view), keeping the column names; the chart goes back to blank
 function clearData() {
-  state.points = [];
+  state.rows = [];
   textEl.value = "";
-  renderRows();
+  renderTable();
   schedule(0);
 }
 
 $("#clearRows").addEventListener("click", () => {
   clearData();
-  if (state.mode === "table") focusCell(0, "x");
+  if (state.mode === "table") focusCell(0);
   else textEl.focus();
 });
 
 // ---------- Chart type & color ----------
-function selectIn(groupSel, btn) {
-  document.querySelectorAll(groupSel).forEach((b) => {
-    b.classList.toggle("active", b === btn);
-    b.setAttribute("aria-checked", b === btn);
-  });
-}
-
-// Chart type dropdown. Switching type clears the data, so if there is any, confirm first:
-// the dropdown snaps back to the current type until the user agrees in the dialog.
+// Chart type dropdown. Each type has its own table, so switching clears the data and column
+// names. If there is data, confirm first: the dropdown snaps back until the user agrees.
 const typeSelect = $("#chartType");
 const resetDialog = $("#resetDialog");
 let pendingKind = null;
 
 const chartNameOf = (kind) => typeSelect.querySelector(`option[value="${kind}"]`).dataset.name;
 
+// Switch to a chart type: its own columns, fields and color control
 function applyKind(kind) {
   state.kind = kind;
   typeSelect.value = kind;
   $("#chartName").textContent = chartNameOf(kind);
+  $("#yLabelField").hidden = !spec().yField;
+  $("#colorField").hidden = !!spec().layers; // layers have their own colors
+  $(".layout").classList.toggle("wide-controls", !!spec().layers);
+  resetTable();
+  setMode(state.mode);
 }
 
 typeSelect.addEventListener("change", () => {
   const next = typeSelect.value;
-  if (!filledPoints().length) {
+  if (!filledRows().length) {
     applyKind(next);
     schedule(0);
     return;
@@ -285,7 +430,7 @@ typeSelect.addEventListener("change", () => {
 resetDialog.addEventListener("close", () => {
   if (resetDialog.returnValue === "confirm") {
     applyKind(pendingKind);
-    clearData();
+    schedule(0);
   }
   pendingKind = null;
   resetDialog.returnValue = "";
@@ -319,25 +464,20 @@ picker.addEventListener("keydown", (e) => {
   }
 });
 
-["#title", "#xLabel", "#yLabel"].forEach((id) =>
-  $(id).addEventListener("input", () => {
-    syncColumnHeads();
-    schedule();
-  })
-);
+["#title", "#yLabel"].forEach((id) => $(id).addEventListener("input", () => schedule()));
 
-// Enter walks down the setup fields: title -> X axis name -> Y axis name -> first data cell
-const NEXT_ON_ENTER = { "#title": () => $("#xLabel"), "#xLabel": () => $("#yLabel") };
-["#title", "#xLabel", "#yLabel"].forEach((id) =>
+// Enter in a field moves on: title -> y-axis name (if the chart has one) -> first table cell
+["#title", "#yLabel"].forEach((id) =>
   $(id).addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const next = NEXT_ON_ENTER[id]?.();
-    if (next) {
-      next.focus();
-      next.select();
+    if (id === "#title" && !$("#yLabelField").hidden) {
+      $("#yLabel").focus();
+      $("#yLabel").select();
+    } else if (state.mode === "table") {
+      focusCell(0);
     } else {
-      focusCell(0, "x");
+      textEl.focus();
     }
   })
 );
@@ -346,7 +486,7 @@ const NEXT_ON_ENTER = { "#title": () => $("#xLabel"), "#xLabel": () => $("#yLabe
 // matplotlib draws every frame's chart; JS only moves what it drew between two renders.
 // plots/theme.py tags the series: #series-line is one <path> through the points (sorted by x),
 // #series-markers holds one <use x y> per point, and each <path> under an id starting
-// "series-shapes" is a bar, stem or area. The first points draw on like a pen stroke (shapes grow
+// "series-shapes" is a bar, stem or stacked layer. The first points draw on like a pen stroke (shapes grow
 // up from their baseline); after that everything morphs vertex by vertex, and new points, bars
 // or stems grow out of the last old one.
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -449,10 +589,16 @@ function morph(svg, before, after) {
   const from = (old, now) => now.map((p, i) => old[i] ?? old.at(-1) ?? p); // new ones start at the old end
   const lineFrom = from(oldLine, after.line);
   const markFrom = from(oldMarks, after.marks);
-  // Shapes match by position too; a new bar or stem slides out of the last old one
+  // Shapes match by position too; a new bar, stem or layer slides out of the last old one.
+  // An outline that gained or lost vertices (a stacked layer after a row is added) is stretched
+  // from the old one, each new vertex starting at the old vertex the same fraction around.
   const shapes = shapePaths(svg);
   const closed = shapes.map((el) => /z\s*$/i.test(el.getAttribute("d")));
-  const shapeFrom = after.shapes.map((pts, i) => from(before.shapes[i] ?? before.shapes.at(-1) ?? [], pts));
+  const stretch = (old, now) =>
+    old.length && old.length !== now.length
+      ? now.map((_, j) => old[Math.round((j * (old.length - 1)) / Math.max(1, now.length - 1))])
+      : from(old, now);
+  const shapeFrom = after.shapes.map((pts, i) => stretch(before.shapes[i] ?? before.shapes.at(-1) ?? [], pts));
   marks.forEach((m, i) => {
     if (i >= oldMarks.length) pop(m, MORPH_MS * 0.35);
   });
@@ -506,9 +652,6 @@ new ResizeObserver(() => {
   }
 }).observe(chartEl);
 
-// A row is sent once both cells have something in them, so half-typed rows don't flash an error
-const completePoints = () => state.points.filter((p) => p.x.trim() !== "" && p.y.trim() !== "");
-
 async function draw() {
   const id = ++requestId;
   drawnSize = chartSize();
@@ -519,11 +662,12 @@ async function draw() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        points: completePoints(),
         kind: state.kind,
+        rows: state.rows.filter(isComplete),
+        headings: state.headings,
+        layers: state.layers,
         color: state.color,
         title: $("#title").value,
-        xLabel: $("#xLabel").value,
         yLabel: $("#yLabel").value,
         ...drawnSize,
       }),
@@ -547,7 +691,5 @@ async function draw() {
   }
 }
 
-syncColumnHeads();
 applyKind(state.kind);
-setMode("table");
 draw();

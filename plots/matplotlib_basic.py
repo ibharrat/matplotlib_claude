@@ -1,20 +1,31 @@
-"""Basic X/Y charts drawn with plain matplotlib."""
+"""Basic charts drawn with plain matplotlib.
 
-from itertools import pairwise
+Each draw function takes (ax, data, color), where data comes from plots.parse_rows(): a list of
+values per column of the chart's data table, keyed as in its `columns`.
+"""
 
-from .registry import register
-from .theme import AXIS, SERIES_LINE, SERIES_MARKERS, SERIES_SHAPES
+from matplotlib.ticker import MaxNLocator
+
+from .registry import XY, Column, Layers, register
+from .theme import AXIS, PALETTE, SERIES_LINE, SERIES_MARKERS, SERIES_SHAPES, TEXT_SECONDARY
+
+
+def _whole_number_ticks(ax, xs):
+    """If every x is a whole number (years, counts), don't put ticks between them (2021.5)."""
+    if all(float(x).is_integer() for x in xs):
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
 
 
 def _sorted(xs, ys):
-    """Points sorted by x, as two tuples. Every chart keeps x order so the browser can match
-    points between renders by position."""
+    """Points sorted by x, as two tuples. Charts with an x axis keep x order so the browser can
+    match points between renders by position."""
     return zip(*sorted(zip(xs, ys, strict=True)), strict=True)
 
 
-@register("line", label="Line", library="matplotlib")
-def line(ax, xs, ys, color):
-    lx, ly = _sorted(xs, ys)
+@register("line", label="Line", library="matplotlib", columns=XY)
+def line(ax, data, color):
+    _whole_number_ticks(ax, data["x"])
+    lx, ly = _sorted(data["x"], data["y"])
     (path,) = ax.plot(lx, ly, color=color, linewidth=3.5, solid_capstyle="round", zorder=2)
     # Markers have no ring: theme.shade_series() shades each one like a printed dot
     (markers,) = ax.plot(lx, ly, "o", color=color, markersize=13, markeredgewidth=0, zorder=3)
@@ -22,29 +33,42 @@ def line(ax, xs, ys, color):
     markers.set_gid(SERIES_MARKERS)
 
 
-@register("scatter", label="Scatter", library="matplotlib", name="Scatter plot")
-def scatter(ax, xs, ys, color):
-    # Sorted by x like the line, so markers keep the same order between renders and when
-    # switching chart type (the browser animates them by position in that order).
-    sx, sy = _sorted(xs, ys)
+@register("scatter", label="Scatter", library="matplotlib", name="Scatter plot", columns=XY)
+def scatter(ax, data, color):
+    _whole_number_ticks(ax, data["x"])
+    # Sorted by x like the line, so markers keep the same order between renders
+    # (the browser animates them by position in that order).
+    sx, sy = _sorted(data["x"], data["y"])
     points = ax.scatter(sx, sy, s=169, color=color, linewidths=0, zorder=3)
     points.set_gid(SERIES_MARKERS)
 
 
-@register("bar", label="Bar", library="matplotlib")
-def bar(ax, xs, ys, color):
-    bx, by = _sorted(xs, ys)
-    # Bars fill 80% of the closest gap between x values, so any x spacing works
-    gaps = [b - a for a, b in pairwise(bx) if b > a]
-    bars = ax.bar(bx, by, width=0.8 * min(gaps, default=1), color=color, linewidth=0, zorder=2)
-    # One group per bar, in x order, so the browser can slide each one (static/app.js)
+@register(
+    "bar", label="Bar", library="matplotlib", unit="bar",
+    columns=[
+        Column("label", "Category", type="text", hint="e.g. Apples"),
+        Column("value", "Value", hint="e.g. 12"),
+    ],
+)  # fmt: skip
+def bar(ax, data, color):
+    # Bars stay in the order the categories were typed, one per row
+    labels, values = data["label"], data["value"]
+    bars = ax.bar(range(len(values)), values, width=0.7, color=color, linewidth=0, zorder=2)
+    ax.set_xticks(range(len(labels)), labels)
+    ax.grid(False, axis="x")
+    ax.axhline(0, color=AXIS, linewidth=1, zorder=1)
+    # One group per bar, in row order, so the browser can slide each one (static/app.js)
     for i, rect in enumerate(bars):
         rect.set_gid(f"{SERIES_SHAPES}-{i}")
 
 
-@register("stem", label="Stem", library="matplotlib", name="Stem plot")
-def stem(ax, xs, ys, color):
-    sx, sy = _sorted(xs, ys)
+@register(
+    "stem", label="Stem", library="matplotlib", name="Stem plot", unit="stem",
+    columns=[Column("x", "Position", tag="X", hint="e.g. 1"), Column("y", "Value", tag="Y")],
+)  # fmt: skip
+def stem(ax, data, color):
+    _whole_number_ticks(ax, data["x"])
+    sx, sy = _sorted(data["x"], data["y"])
     container = ax.stem(sx, sy)
     container.stemlines.set(color=color, linewidth=3, capstyle="round", zorder=2)
     container.markerline.set(color=color, markersize=13, markeredgewidth=0, zorder=3)
@@ -53,15 +77,30 @@ def stem(ax, xs, ys, color):
     container.markerline.set_gid(SERIES_MARKERS)
 
 
-@register("stack", label="Stacked area", library="matplotlib", name="Stacked area chart")
-def stack(ax, xs, ys, color):
-    # One series stacked on zero. The fill is drawn as one polygon that starts with its two
-    # baseline corners and then follows the points, so adding a point only appends vertices
-    # and the browser can slide the shape like the line (ax.stackplot's polygon reorders).
-    sx, sy = _sorted(xs, ys)
-    (area,) = ax.fill([sx[-1], sx[0], *sx], [0, 0, *sy], color=color, alpha=0.35, linewidth=0)
-    area.set_gid(SERIES_SHAPES)
-    (path,) = ax.plot(sx, sy, color=color, linewidth=3.5, solid_capstyle="round", zorder=2)
-    (markers,) = ax.plot(sx, sy, "o", color=color, markersize=13, markeredgewidth=0, zorder=3)
-    path.set_gid(SERIES_LINE)
-    markers.set_gid(SERIES_MARKERS)
+# Layers take the series colors in fixed order (never cycled), so at most six
+SERIES_COLORS = list(PALETTE.values())[:6]
+
+
+@register(
+    "stack", label="Stacked area", library="matplotlib", name="Stacked area chart", unit="row",
+    columns=[Column("x", "X", tag="X", hint="e.g. 2020")],
+    layers=Layers(name="Layer", start=2, max=len(SERIES_COLORS)),
+)  # fmt: skip
+def stack(ax, data, color):
+    _whole_number_ticks(ax, data["x"])
+    # Each layer sits on top of the ones before it; color is unused, layers take SERIES_COLORS
+    order = sorted(range(len(data["x"])), key=lambda i: data["x"][i])
+    xs = [data["x"][i] for i in order]
+    names = [name for name, _ in data["layers"]]
+    values = [[vals[i] for i in order] for _, vals in data["layers"]]
+    areas = ax.stackplot(
+        xs, values, labels=names, colors=SERIES_COLORS[: len(values)], linewidth=0, zorder=2
+    )
+    for i, area in enumerate(areas):
+        area.set_gid(f"{SERIES_SHAPES}-{i}")
+    # Legend to the right of the chart, listed in the order the layers stack (top first)
+    handles, labels = ax.get_legend_handles_labels()
+    ax.legend(
+        handles[::-1], labels[::-1], loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False,
+        labelcolor=TEXT_SECONDARY, handlelength=1, handleheight=1, borderaxespad=0,
+    )  # fmt: skip

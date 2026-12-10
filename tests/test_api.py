@@ -1,5 +1,6 @@
+import html
+import json
 import re
-from itertools import pairwise
 
 import pytest
 
@@ -15,26 +16,64 @@ def client():
 
 POINTS = [{"x": "1", "y": "2"}, {"x": "3", "y": "1"}, {"x": "2", "y": "5"}]
 
+# Three rows of sample data for each chart, keyed by its own columns
+SAMPLES = {
+    "line": POINTS,
+    "scatter": POINTS,
+    "stem": POINTS,
+    "bar": [
+        {"label": "Apples", "value": "12"},
+        {"label": "Pears", "value": "7"},
+        {"label": "Plums", "value": "-3"},
+    ],
+    "stack": [
+        {"x": "2022", "l0": "900", "l1": "400"},
+        {"x": "2024", "l0": "1000", "l1": ""},  # a blank layer cell counts as 0
+        {"x": "2023", "l0": "950", "l1": "420"},
+    ],
+}
+
+
+def plot(client, kind="line", rows=None, **extra):
+    rows = SAMPLES[kind] if rows is None else rows
+    return client.post("/api/plot", json={"kind": kind, "rows": rows, **extra})
+
+
+def test_every_chart_has_sample_data():
+    assert set(SAMPLES) == set(CHARTS)
+
 
 def test_index_lists_every_chart(client):
-    html = client.get("/").get_data(as_text=True)
+    page = client.get("/").get_data(as_text=True)
     # Every chart is an option in the chart-type dropdown
     for chart in CHARTS.values():
-        assert f'<option value="{chart.key}" data-name="{chart.name}">{chart.name}</option>' in html
+        assert f'<option value="{chart.key}" data-name="{chart.name}">{chart.name}</option>' in page
     # The page is for end users: no plotting-library names in what they see
-    assert "<optgroup" not in html
+    assert "<optgroup" not in page
     for chart in CHARTS.values():
-        assert chart.library not in html
-    assert 'id="resetDialog"' in html
+        assert chart.library not in page
+    assert 'id="resetDialog"' in page
     # The header tag starts on the first chart's full name
     first = next(iter(CHARTS.values()))
-    assert f'<span id="chartName" class="tag">{first.name}</span>' in html
+    assert f'<span id="chartName" class="tag">{first.name}</span>' in page
+
+
+def test_page_describes_each_charts_table(client):
+    # app.js builds the data table from these specs: each chart's columns, and its layers
+    page = client.get("/").get_data(as_text=True)
+    raw = re.search(r'<script id="chartSpecs" type="application/json">(.*?)</script>', page, re.S)
+    specs = {s["key"]: s for s in json.loads(raw.group(1))}
+    assert list(specs) == list(CHARTS)
+    assert [c["name"] for c in specs["bar"]["columns"]] == ["Category", "Value"]
+    assert specs["bar"]["columns"][0]["type"] == "text"
+    assert specs["line"]["layers"] is None and not specs["line"]["yField"]
+    assert specs["stack"]["layers"]["start"] == 2 and specs["stack"]["yField"]
 
 
 @pytest.mark.parametrize("kind", list(CHARTS))
 def test_every_chart_renders_svg(client, kind):
-    r = client.post("/api/plot", json={"points": POINTS, "kind": kind, "title": "T"})
-    assert r.status_code == 200
+    r = plot(client, kind, title="T")
+    assert r.status_code == 200, r.json
     assert r.json["count"] == 3
     assert r.json["svg"].lstrip().startswith("<?xml")
 
@@ -54,7 +93,7 @@ def _svg_size(svg):
 
 
 def test_chart_is_drawn_at_requested_shape(client):
-    r = client.post("/api/plot", json={"points": POINTS, "width": 1200, "height": 400})
+    r = plot(client, width=1200, height=400)
     w, h = _svg_size(r.json["svg"])
     assert w / h == pytest.approx(3, rel=0.01)
 
@@ -64,33 +103,62 @@ def test_chart_is_drawn_at_requested_shape(client):
     [(None, None), ("abc", 400), (-5, 400), ("nan", "nan"), (1e9, 1e9)],
 )
 def test_bad_size_still_renders(client, width, height):
-    r = client.post("/api/plot", json={"points": POINTS, "width": width, "height": height})
+    r = plot(client, width=width, height=height)
     assert r.status_code == 200
     w, h = _svg_size(r.json["svg"])
     assert w <= 3000 * 0.72 + 1 and h <= 2000 * 0.72 + 1  # 100 px per inch, 72 pt per inch
 
 
 def test_blank_rows_are_skipped(client):
-    r = client.post("/api/plot", json={"points": POINTS + [{"x": "", "y": ""}]})
+    r = plot(client, rows=POINTS + [{"x": "", "y": ""}, {}])
     assert r.json["count"] == 3
 
 
 @pytest.mark.parametrize(
-    "points, message",
+    "kind, rows, message",
     [
-        ([{"x": "a", "y": "2"}], "isn't a number"),
-        ([{"x": "1", "y": ""}], "needs both"),
+        ("line", [{"x": "a", "y": "2"}], "Row 1: X should be a number"),
+        ("line", [{"x": "1", "y": ""}], "Row 1 needs a value for Y"),
+        ("line", [{"x": "1", "y": "nan"}], "ordinary number"),
+        ("bar", [{"label": "Apples", "value": "lots"}], "Value should be a number"),
+        ("bar", [{"label": "", "value": "3"}], "needs a value for Category"),
+        ("stack", [{"x": "1", "l0": "", "l1": ""}], "at least one layer"),
+        ("stack", [{"x": "1", "l0": "x"}], "Layer 1 should be a number"),
     ],
 )
-def test_bad_input_returns_friendly_error(client, points, message):
-    r = client.post("/api/plot", json={"points": points})
+def test_bad_input_returns_friendly_error(client, kind, rows, message):
+    r = plot(client, kind, rows)
     assert r.status_code == 400
     assert message in r.json["error"]
 
 
+def test_errors_use_the_users_column_names(client):
+    r = plot(client, "bar", [{"label": "Apples", "value": "?"}], headings={"value": "Sales"})
+    assert "Sales should be a number" in r.json["error"]
+
+
+def test_column_names_label_the_axes(client):
+    r = plot(client, headings={"x": "Month", "y": "Rainfall"})
+    svg = r.json["svg"]
+    assert ">Month<" in svg and ">Rainfall<" in svg
+
+
+def test_stacked_area_has_its_own_y_axis_name_and_a_legend(client):
+    r = plot(client, "stack", headings={"x": "Year"}, layers=["Rent", ""], yLabel="Spending")
+    svg = r.json["svg"]
+    assert ">Year<" in svg and ">Spending<" in svg
+    assert ">Rent<" in svg and ">Layer 2<" in svg  # a blank layer name falls back
+
+
+def test_bars_keep_the_order_typed_with_category_labels(client):
+    svg = plot(client, "bar").json["svg"]
+    labels = re.findall(r">(Apples|Pears|Plums)<", svg)
+    assert labels == ["Apples", "Pears", "Plums"]
+
+
 @pytest.mark.parametrize("kind", list(CHARTS))
-def test_no_points_draws_a_blank_chart(client, kind):
-    r = client.post("/api/plot", json={"points": [], "kind": kind})
+def test_no_rows_draws_a_blank_chart(client, kind):
+    r = plot(client, kind, [])
     assert r.status_code == 200
     assert r.json["count"] == 0
     assert "Enter a point to start" in r.json["svg"]
@@ -104,11 +172,10 @@ def test_no_points_draws_a_blank_chart(client, kind):
         ("line", [SERIES_LINE, SERIES_MARKERS]),
         ("scatter", [SERIES_MARKERS]),
         ("stem", [SERIES_SHAPES, SERIES_MARKERS]),
-        ("stack", [SERIES_SHAPES, SERIES_LINE, SERIES_MARKERS]),
     ],
 )
 def test_series_are_tagged_for_animation(client, kind, tags):
-    svg = client.post("/api/plot", json={"points": POINTS, "kind": kind}).json["svg"]
+    svg = plot(client, kind).json["svg"]
     for tag in tags:
         assert f'id="{tag}"' in svg
     # one marker per point, in x order
@@ -119,8 +186,7 @@ def test_series_are_tagged_for_animation(client, kind, tags):
 
 @pytest.mark.parametrize("kind", list(CHARTS))
 def test_series_is_shaded_like_print(client, kind):
-    r = client.post("/api/plot", json={"points": POINTS, "kind": kind, "color": "orange"})
-    svg = r.json["svg"]
+    svg = plot(client, kind, color="orange").json["svg"]
     assert '<radialGradient id="series-ink-e76624"' in svg
     assert 'filter id="series-paper-e76624"' in svg
     if f'id="{SERIES_MARKERS}"' in svg:
@@ -130,7 +196,7 @@ def test_series_is_shaded_like_print(client, kind):
 
 
 def test_blank_chart_still_renders_with_shading_defs(client):
-    r = client.post("/api/plot", json={"points": []})
+    r = plot(client, rows=[])
     assert r.status_code == 200
     assert r.json["svg"].rstrip().endswith("</svg>")
 
@@ -138,9 +204,6 @@ def test_blank_chart_still_renders_with_shading_defs(client):
 def test_color_picker_keeps_palette_order(client):
     # The arrows step through data-palette; it must match PALETTE's order (JSON objects
     # get their keys sorted, so it is sent as a list of pairs) and start on the shown color.
-    import html
-    import json
-
     page = client.get("/").get_data(as_text=True)
     sent = json.loads(html.unescape(re.search(r"data-palette='([^']*)'", page).group(1)))
     assert sent == [list(item) for item in PALETTE.items()]
@@ -159,28 +222,24 @@ def _xs_of(d):
 
 
 @pytest.mark.parametrize("kind", ["bar", "stem"])
-def test_one_shape_per_point_in_x_order(client, kind):
-    # The browser slides bars and stems by position, so there is one per point, left to right
-    svg = client.post("/api/plot", json={"points": POINTS, "kind": kind}).json["svg"]
+def test_one_shape_per_row_left_to_right(client, kind):
+    # The browser slides bars and stems by position, so there is one per row, left to right
+    svg = plot(client, kind).json["svg"]
     shapes = _shape_paths(svg)
-    assert len(shapes) == len(POINTS)
+    assert len(shapes) == 3
     lefts = [min(_xs_of(d)) for d in shapes]
     assert lefts == sorted(lefts)
     assert 'filter="url(#series-paper-' in svg[svg.index(f'id="{SERIES_SHAPES}') - 20 :]
 
 
-def test_bars_fit_any_x_spacing(client):
-    # Bars are 80% of the closest gap between x values, so they never overlap
-    points = [{"x": "0.1", "y": "1"}, {"x": "0.2", "y": "2"}, {"x": "0.4", "y": "3"}]
-    svg = client.post("/api/plot", json={"points": points, "kind": "bar"}).json["svg"]
-    spans = sorted((min(xs), max(xs)) for xs in map(_xs_of, _shape_paths(svg)))
-    assert all(a[1] < b[0] for a, b in pairwise(spans))
+def test_stacked_area_draws_one_shape_per_layer(client):
+    svg = plot(client, "stack", layers=["Rent", "Food", "Fun"]).json["svg"]
+    assert len(_shape_paths(svg)) == 3
+    for i in range(3):
+        assert f'<g id="{SERIES_SHAPES}-{i}" filter=' in svg
 
 
-def test_stacked_area_starts_with_its_baseline(client):
-    # The fill polygon begins with its two baseline corners and then follows the points,
-    # so adding a point only appends vertices (the browser morphs it vertex by vertex)
-    svg = client.post("/api/plot", json={"points": POINTS, "kind": "stack"}).json["svg"]
-    (area,) = _shape_paths(svg)
-    n_vertices = len(re.findall(r"[ML] ", area))
-    assert n_vertices == len(POINTS) + 2
+def test_layers_are_capped_at_six(client):
+    r = plot(client, "stack", layers=[f"L{i}" for i in range(9)])
+    assert r.status_code == 200
+    assert len(_shape_paths(r.json["svg"])) == 6

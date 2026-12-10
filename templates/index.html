@@ -36,17 +36,13 @@
           <input id="title" type="text" value="My first plot" placeholder="Untitled chart"
                  autocomplete="off">
         </label>
-        <div class="field-pair">
-          <label class="field">
-            <span class="field-label"><span class="axis-tag">X</span>Axis name</span>
-            <input id="xLabel" type="text" value="x" placeholder="e.g. Time" autocomplete="off">
-          </label>
-          <label class="field">
-            <span class="field-label"><span class="axis-tag">Y</span>Axis name</span>
-            <input id="yLabel" type="text" value="y" placeholder="e.g. Sales" autocomplete="off">
-          </label>
-        </div>
-        <div class="field">
+        <!-- Only for charts whose table has no column for the y axis (stacked area) -->
+        <label class="field" id="yLabelField" hidden>
+          <span class="field-label">Y axis name</span>
+          <input id="yLabel" type="text" value="" placeholder="e.g. Sales" autocomplete="off">
+        </label>
+        <!-- Hidden for charts with layers: each layer has its own color, shown in its column -->
+        <div class="field" id="colorField">
           <span class="field-label" id="colorLabel">Color</span>
           <!-- One color at a time: the arrows (or Left/Right keys) step through the palette -->
           <div class="color-picker" role="group" aria-labelledby="colorLabel"
@@ -72,20 +68,15 @@
         </div>
 
         <div id="tableView" class="grid">
-          <!-- Column headings are plain text that mirror the axis names above, not inputs -->
-          <div class="grid-head" aria-hidden="true">
-            <span class="idx">#</span>
-            <span class="col-head"><span class="axis-tag">X</span><span id="xHead" class="col-name">x</span></span>
-            <span class="col-head"><span class="axis-tag">Y</span><span id="yHead" class="col-name">y</span></span>
-            <span></span>
-          </div>
+          <!-- Built by app.js from the chart's columns. The headings are editable: they name the
+               axes (and the layers of a stacked chart). -->
+          <div id="gridHead" class="grid-head"></div>
           <div id="rows" class="rows"></div>
         </div>
 
         <div id="textView" hidden>
           <textarea id="dataText" spellcheck="false" rows="10"
-                    aria-label="Data as text, one x, y pair per line"
-                    placeholder="1, 2&#10;2, 3.5&#10;3, 3"></textarea>
+                    aria-label="Data as text, one row per line"></textarea>
         </div>
 
         <div class="data-foot">
@@ -105,7 +96,7 @@
   <dialog id="resetDialog" class="dialog" aria-labelledby="resetTitle">
     <form method="dialog">
       <h3 id="resetTitle">Switch to <span id="resetTo"></span>?</h3>
-      <p>Changing the chart type clears the data you've entered. Your title and axis names stay.</p>
+      <p>Each chart type asks for different data, so switching clears the table and its column names. Your title stays.</p>
       <div class="dialog-actions">
         <button type="submit" value="cancel" class="btn">Keep current chart</button>
         <button type="submit" value="confirm" class="btn btn-danger">Clear data and switch</button>
@@ -113,6 +104,8 @@
     </form>
   </dialog>
 
+  <!-- Each chart's data table: its columns, and whether it has layers (app.py chart_spec) -->
+  <script id="chartSpecs" type="application/json">{{ specs|tojson }}</script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>
