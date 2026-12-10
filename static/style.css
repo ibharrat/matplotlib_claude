@@ -63,15 +63,13 @@ button { font: inherit; }
 /* ---------- Layout ---------- */
 .layout {
   display: grid;
-  grid-template-columns: 360px 1fr;
+  grid-template-columns: 390px 1fr; /* fits X and two layers of a stacked chart */
   gap: 24px;
   padding: 24px 32px 32px;
   align-items: start;
 }
-/* Charts with layers have more columns: a wider panel fits X and two layers without scrolling */
-.layout.wide-controls { grid-template-columns: 430px 1fr; }
 @media (max-width: 900px) {
-  .layout, .layout.wide-controls { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
+  .layout { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
 }
 
 .panel {
@@ -120,9 +118,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); box-sha
 /* ---------- Chart setup: title, axis names, type, color ---------- */
 .chart-setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .field { display: grid; gap: 8px; min-width: 0; }
+.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 #title { font-weight: 700; font-size: 15px; }
 
-/* Small X / Y badge in a column heading: says which axis the column is on */
+/* Small X / Y badge: ties each axis-name field to its column in the data table */
 .axis-tag {
   display: inline-flex; align-items: center; justify-content: center;
   width: 17px; height: 17px; border-radius: var(--radius-sm);
@@ -219,8 +218,8 @@ option { color: var(--text); background: var(--surface-2); font-weight: 400; }
 }
 .grid-head .idx { font-weight: 700; color: var(--text-2); }
 
-/* Column headings line up with the cell text below (same 14px inset). Each name is an input:
-   it reads as a heading, and shows it can be edited on hover and focus. */
+/* Column headings line up with the cell text below (same 14px inset). X / Y headings are read-only
+   and show the axis names; a layer's name is a small field of its own, so it reads as editable. */
 .col-head {
   position: relative;
   display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -228,14 +227,18 @@ option { color: var(--text); background: var(--surface-2); font-weight: 400; }
   border-right: 1px solid var(--border);
 }
 .col-head:nth-last-child(2) { border-right: 0; }
-.grid .col-name {
-  flex: 1; min-width: 0; height: 28px; padding: 0 4px; margin-left: -4px;
-  font-size: 13px; font-weight: 700; line-height: 28px; color: var(--text);
-  background: transparent; border: 0; border-radius: var(--radius-sm);
+.col-name {
+  font-size: 13px; font-weight: 700; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.grid .layer-name {
+  flex: 1; min-width: 0; height: 26px; padding: 0 6px; margin-left: -2px;
+  font-size: 13px; font-weight: 700; line-height: 26px; color: var(--text);
+  background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
   text-overflow: ellipsis;
 }
-.grid .col-name:hover { background: #202020; }
-.grid .col-name:focus { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--accent); }
+.grid .layer-name:hover { border-color: #4a4a4a; background: var(--surface-2); }
+.grid .layer-name:focus { border-color: var(--accent); box-shadow: none; background: var(--surface-2); }
 /* A layer's color, in its heading */
 .layer-chip {
   width: 12px; height: 12px; flex-shrink: 0; border-radius: var(--radius-sm); background: var(--c);
@@ -272,6 +275,12 @@ option { color: var(--text); background: var(--surface-2); font-weight: 400; }
 }
 .row input { font-variant-numeric: tabular-nums; }
 .row input.invalid { box-shadow: inset 0 0 0 1px var(--danger); color: #f2a3a3; }
+
+/* The empty row at the bottom is where the next value goes: "+" in place of its number, and
+   examples ("e.g. Apples") in its cells */
+.row.ghost .idx { color: var(--text-2); font-size: 15px; }
+.row.ghost input { background: #1f1f1f; }
+.row.ghost input::placeholder { color: #5c5c5c; }
 
 .row .remove {
   background: transparent; border: 0; color: var(--text-3);

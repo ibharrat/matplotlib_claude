@@ -36,13 +36,20 @@
           <input id="title" type="text" value="My first plot" placeholder="Untitled chart"
                  autocomplete="off">
         </label>
-        <!-- Only for charts whose table has no column for the y axis (stacked area) -->
-        <label class="field" id="yLabelField" hidden>
-          <span class="field-label">Y axis name</span>
-          <input id="yLabel" type="text" value="" placeholder="e.g. Sales" autocomplete="off">
-        </label>
-        <!-- Hidden for charts with layers: each layer has its own color, shown in its column -->
-        <div class="field" id="colorField">
+        <!-- The same for every chart; app.js sets each chart's starting names. The data table's
+             X and Y column headings show these names. -->
+        <div class="field-pair">
+          <label class="field">
+            <span class="field-label"><span class="axis-tag">X</span>Axis name</span>
+            <input id="xLabel" type="text" value="" placeholder="e.g. Month" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="field-label"><span class="axis-tag">Y</span>Axis name</span>
+            <input id="yLabel" type="text" value="" placeholder="e.g. Sales" autocomplete="off">
+          </label>
+        </div>
+        <!-- With layers, the first layer takes this color and the next ones follow in order -->
+        <div class="field">
           <span class="field-label" id="colorLabel">Color</span>
           <!-- One color at a time: the arrows (or Left/Right keys) step through the palette -->
           <div class="color-picker" role="group" aria-labelledby="colorLabel"
@@ -68,8 +75,8 @@
         </div>
 
         <div id="tableView" class="grid">
-          <!-- Built by app.js from the chart's columns. The headings are editable: they name the
-               axes (and the layers of a stacked chart). -->
+          <!-- Built by app.js from the chart's columns: the only part of the controls that differs
+               between charts. X / Y headings show the axis names; layer names are edited here. -->
           <div id="gridHead" class="grid-head"></div>
           <div id="rows" class="rows"></div>
         </div>
@@ -96,7 +103,7 @@
   <dialog id="resetDialog" class="dialog" aria-labelledby="resetTitle">
     <form method="dialog">
       <h3 id="resetTitle">Switch to <span id="resetTo"></span>?</h3>
-      <p>Each chart type asks for different data, so switching clears the table and its column names. Your title stays.</p>
+      <p>Each chart type asks for different data, so switching clears the table and starts the axis names fresh. Your title stays.</p>
       <div class="dialog-actions">
         <button type="submit" value="cancel" class="btn">Keep current chart</button>
         <button type="submit" value="confirm" class="btn btn-danger">Clear data and switch</button>

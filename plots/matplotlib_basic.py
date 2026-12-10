@@ -46,8 +46,8 @@ def scatter(ax, data, color):
 @register(
     "bar", label="Bar", library="matplotlib", unit="bar",
     columns=[
-        Column("label", "Category", type="text", hint="e.g. Apples"),
-        Column("value", "Value", hint="e.g. 12"),
+        Column("label", "Category", type="text", tag="X", hint="e.g. Apples"),
+        Column("value", "Value", tag="Y", hint="e.g. 12"),
     ],
 )  # fmt: skip
 def bar(ax, data, color):
@@ -64,7 +64,10 @@ def bar(ax, data, color):
 
 @register(
     "stem", label="Stem", library="matplotlib", name="Stem plot", unit="stem",
-    columns=[Column("x", "Position", tag="X", hint="e.g. 1"), Column("y", "Value", tag="Y")],
+    columns=[
+        Column("x", "Position", tag="X", hint="e.g. 1"),
+        Column("y", "Value", tag="Y", hint="e.g. 3"),
+    ],
 )  # fmt: skip
 def stem(ax, data, color):
     _whole_number_ticks(ax, data["x"])
@@ -77,24 +80,29 @@ def stem(ax, data, color):
     container.markerline.set_gid(SERIES_MARKERS)
 
 
-# Layers take the series colors in fixed order (never cycled), so at most six
-SERIES_COLORS = list(PALETTE.values())[:6]
+COLORS = list(PALETTE.values())
+
+
+def layer_colors(first, n):
+    """n layer colors: the chosen color, then the ones after it in the palette (no repeats)."""
+    start = COLORS.index(first) if first in COLORS else 0
+    return [COLORS[(start + i) % len(COLORS)] for i in range(n)]
 
 
 @register(
     "stack", label="Stacked area", library="matplotlib", name="Stacked area chart", unit="row",
     columns=[Column("x", "X", tag="X", hint="e.g. 2020")],
-    layers=Layers(name="Layer", start=2, max=len(SERIES_COLORS)),
+    layers=Layers(name="Layer", start=2, max=6),
 )  # fmt: skip
 def stack(ax, data, color):
     _whole_number_ticks(ax, data["x"])
-    # Each layer sits on top of the ones before it; color is unused, layers take SERIES_COLORS
+    # Each layer sits on top of the ones before it. The first takes the chosen color.
     order = sorted(range(len(data["x"])), key=lambda i: data["x"][i])
     xs = [data["x"][i] for i in order]
     names = [name for name, _ in data["layers"]]
     values = [[vals[i] for i in order] for _, vals in data["layers"]]
     areas = ax.stackplot(
-        xs, values, labels=names, colors=SERIES_COLORS[: len(values)], linewidth=0, zorder=2
+        xs, values, labels=names, colors=layer_colors(color, len(values)), linewidth=0, zorder=2
     )
     for i, area in enumerate(areas):
         area.set_gid(f"{SERIES_SHAPES}-{i}")

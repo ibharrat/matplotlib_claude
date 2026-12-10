@@ -66,8 +66,20 @@ def test_page_describes_each_charts_table(client):
     assert list(specs) == list(CHARTS)
     assert [c["name"] for c in specs["bar"]["columns"]] == ["Category", "Value"]
     assert specs["bar"]["columns"][0]["type"] == "text"
-    assert specs["line"]["layers"] is None and not specs["line"]["yField"]
-    assert specs["stack"]["layers"]["start"] == 2 and specs["stack"]["yField"]
+    assert specs["bar"]["axes"] == ["Category", "Value"]  # starting axis names
+    assert specs["line"]["layers"] is None
+    assert specs["stack"]["layers"]["start"] == 2 and specs["stack"]["axes"] == ["X", "Value"]
+    # Every column shows an example of what goes in it
+    for spec in specs.values():
+        assert all(col["hint"].startswith("e.g. ") for col in spec["columns"])
+
+
+def test_chart_fields_are_the_same_for_every_chart(client):
+    # Only the data table differs between charts: title, axis names and color are always there
+    page = client.get("/").get_data(as_text=True)
+    for field in ('id="title"', 'id="xLabel"', 'id="yLabel"', 'class="color-picker"'):
+        assert field in page
+    assert " hidden" not in page.split('id="title"')[1].split('<section class="data-section">')[0]
 
 
 @pytest.mark.parametrize("kind", list(CHARTS))
@@ -133,18 +145,18 @@ def test_bad_input_returns_friendly_error(client, kind, rows, message):
 
 
 def test_errors_use_the_users_column_names(client):
-    r = plot(client, "bar", [{"label": "Apples", "value": "?"}], headings={"value": "Sales"})
+    r = plot(client, "bar", [{"label": "Apples", "value": "?"}], xLabel="Fruit", yLabel="Sales")
     assert "Sales should be a number" in r.json["error"]
 
 
-def test_column_names_label_the_axes(client):
-    r = plot(client, headings={"x": "Month", "y": "Rainfall"})
+def test_axis_names_label_the_axes(client):
+    r = plot(client, xLabel="Month", yLabel="Rainfall")
     svg = r.json["svg"]
     assert ">Month<" in svg and ">Rainfall<" in svg
 
 
-def test_stacked_area_has_its_own_y_axis_name_and_a_legend(client):
-    r = plot(client, "stack", headings={"x": "Year"}, layers=["Rent", ""], yLabel="Spending")
+def test_stacked_area_names_its_layers_in_a_legend(client):
+    r = plot(client, "stack", xLabel="Year", layers=["Rent", ""], yLabel="Spending")
     svg = r.json["svg"]
     assert ">Year<" in svg and ">Spending<" in svg
     assert ">Rent<" in svg and ">Layer 2<" in svg  # a blank layer name falls back
@@ -243,3 +255,11 @@ def test_layers_are_capped_at_six(client):
     r = plot(client, "stack", layers=[f"L{i}" for i in range(9)])
     assert r.status_code == 200
     assert len(_shape_paths(r.json["svg"])) == 6
+
+
+def test_layers_start_at_the_chosen_color(client):
+    svg = plot(client, "stack", color="aqua", layers=["A", "B"]).json["svg"]
+    colors = list(PALETTE.values())
+    first = colors.index(PALETTE["aqua"])
+    for hex_ in colors[first : first + 2]:
+        assert f"fill: {hex_}" in svg

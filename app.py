@@ -22,7 +22,7 @@ def chart_spec(chart):
     return {
         "key": chart.key,
         "unit": chart.unit,
-        "yField": chart.y_field,
+        "axes": chart.axes(),
         "columns": [vars(col) for col in chart.columns],
         "layers": vars(chart.layers) if chart.layers else None,
     }
@@ -39,31 +39,29 @@ def plot():
     data = request.get_json(silent=True) or {}
     chart = CHARTS.get(data.get("kind")) or CHARTS["line"]
     rows = data.get("rows")
-    headings = data.get("headings")
     layer_names = data.get("layers")
     rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
-    headings = headings if isinstance(headings, dict) else {}
     if chart.layers:
         if not isinstance(layer_names, list) or not layer_names:
             layer_names = [""] * chart.layers.start
         layer_names = layer_names[: chart.layers.max]
     else:
         layer_names = []
+    x_label, y_label = (str(data.get(k, ""))[:80] for k in ("xLabel", "yLabel"))
+    # Errors name the first two columns as the axes are named, as the user sees them
+    headings = dict(zip((col.key for col in chart.columns), (x_label, y_label), strict=False))
     try:
         values = parse_rows(chart, rows, layer_names, headings)
     except PlotError as e:
         return jsonify(error=str(e)), 400
 
-    # The axes are named by the table's headings: the first column across, the second up.
-    # Charts with layers have no second column, so their y-axis name comes from its own field.
-    axis_names = [str(headings.get(col.key, ""))[:80] for col in chart.columns] + ["", ""]
     svg = render_svg(
         chart.key,
         values,
         color=PALETTE.get(data.get("color"), PALETTE["blue"]),
         title=str(data.get("title", ""))[:120],
-        x_label=axis_names[0],
-        y_label=str(data.get("yLabel", ""))[:80] if chart.y_field else axis_names[1],
+        x_label=x_label,
+        y_label=y_label,
         size=parse_size(data.get("width"), data.get("height")),
     )
     return jsonify(svg=svg, count=count_rows(values))

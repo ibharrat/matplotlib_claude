@@ -1,7 +1,8 @@
 // ---------- State ----------
 // Each chart type declares the data it needs as table columns (plots/registry.py, sent in
 // #chartSpecs): a bar chart asks for a category and a value, a stacked area chart for an X value
-// and one column per layer. The table, the text view and the request all follow those columns.
+// and one column per layer. The table, the text view and the request follow those columns; the
+// rest of the controls (title, axis names, color) are the same for every chart.
 // rows always ends with one empty "ghost" row, so there's always somewhere to type.
 const SPECS = Object.fromEntries(JSON.parse(document.querySelector("#chartSpecs").textContent).map((s) => [s.key, s]));
 
@@ -10,7 +11,6 @@ const state = {
   color: "blue",
   mode: "table",
   rows: [], // [{column key: text}], starts blank: the chart forms as the user types
-  headings: {}, // column key -> the name the user gave it (names the axis)
   layers: [], // layer names, for charts with layers; their cells are keyed l0, l1, ...
 };
 
@@ -25,8 +25,10 @@ const spec = () => SPECS[state.kind];
 const isNumber = (v) => v.trim() !== "" && Number.isFinite(Number(v));
 const filled = (v) => (v ?? "").trim() !== "";
 
-// Layers take the series colors in fixed order: the first six of the palette
-const SERIES_COLORS = JSON.parse($(".color-picker").dataset.palette).slice(0, 6).map(([, hex]) => hex);
+// Layer n takes the color n steps after the chosen one in the palette (plots layer_colors())
+const PALETTE_HEX = JSON.parse($(".color-picker").dataset.palette).map(([, hex]) => hex);
+const layerColor = (n) => PALETTE_HEX[(colorIndex + n) % PALETTE_HEX.length];
+let colorIndex = 0; // the chosen color's place in the palette
 
 // Every column of the table, in order: the chart's own, then one per layer
 function columns() {
@@ -37,7 +39,13 @@ function columns() {
   }));
   return [...fixed, ...layers];
 }
-const headingOf = (col) => (col.layer === undefined ? state.headings[col.key] : state.layers[col.layer]) ?? col.name;
+// The first two columns are headed by the axis names; a layer by its own name
+const AXIS_FIELDS = ["#xLabel", "#yLabel"];
+function headingOf(col) {
+  if (col.layer !== undefined) return state.layers[col.layer] || col.name;
+  const field = AXIS_FIELDS[spec().columns.findIndex((c) => c.key === col.key)];
+  return (field && $(field).value.trim()) || col.name;
+}
 
 const isBlank = (row) => columns().every((c) => !filled(row[c.key]));
 const filledRows = () => state.rows.filter((r) => !isBlank(r));
@@ -50,10 +58,11 @@ function isComplete(row) {
   return fixed.every((c) => filled(row[c.key])) && (!layers.length || layers.some((c) => filled(row[c.key])));
 }
 
-// Fresh table for the current chart type: its starting column names and layers, no rows
+// Fresh table for the current chart type: its starting axis names and layers, no rows
 function resetTable() {
   const s = spec();
-  state.headings = Object.fromEntries(s.columns.map((c) => [c.key, c.name]));
+  $("#xLabel").value = s.axes[0];
+  $("#yLabel").value = s.axes[1];
   state.layers = s.layers ? Array.from({ length: s.layers.start }, (_, i) => `${s.layers.name} ${i + 1}`) : [];
   state.rows = [];
   textEl.value = "";
@@ -76,7 +85,7 @@ function layoutGrid() {
   $("#tableView").style.setProperty("--min-width", `${74 + n * 96}px`);
 }
 
-// Headings are inputs: renaming a column renames its axis (or its layer, in the legend)
+// X / Y headings show the axis names (edited in the fields above); layer names are edited here
 function renderHead() {
   const s = spec();
   const cols = columns();
@@ -86,7 +95,7 @@ function renderHead() {
       .map((c) => {
         const badge =
           c.layer !== undefined
-            ? `<span class="layer-chip" style="--c: ${SERIES_COLORS[c.layer]}"></span>`
+            ? `<span class="layer-chip" style="--c: ${layerColor(c.layer)}"></span>`
             : c.tag
               ? `<span class="axis-tag">${c.tag}</span>`
               : "";
@@ -94,8 +103,12 @@ function renderHead() {
           c.layer !== undefined && state.layers.length > 1
             ? `<button type="button" class="remove-layer" data-layer="${c.layer}" aria-label="Remove ${esc(headingOf(c))}">×</button>`
             : "";
-        return `<span class="col-head">${badge}<input class="col-name" data-col="${c.key}" value="${esc(headingOf(c))}"
-          placeholder="${esc(c.name)}" autocomplete="off" spellcheck="false" aria-label="Name of column ${esc(c.name)}">${remove}</span>`;
+        const name =
+          c.layer !== undefined
+            ? `<input class="layer-name" data-col="${c.key}" value="${esc(state.layers[c.layer])}" placeholder="${esc(c.name)}"
+                autocomplete="off" spellcheck="false" aria-label="Name of ${esc(c.name)}" title="Rename this layer">`
+            : `<span class="col-name" data-col="${c.key}">${esc(headingOf(c))}</span>`;
+        return `<span class="col-head">${badge}${name}${remove}</span>`;
       })
       .join("") +
     (s.layers && state.layers.length < s.layers.max
@@ -141,9 +154,10 @@ function refreshRowMarks() {
   rowsEl.querySelectorAll(".row").forEach((row, i) => {
     const ghost = i === last && isBlank(state.rows[i]);
     row.classList.toggle("ghost", ghost);
+    row.querySelector(".idx").textContent = ghost ? "+" : i + 1; // the next row to fill
     row.querySelectorAll("input").forEach((inp) => {
       const col = cols[inp.dataset.k];
-      inp.placeholder = ghost ? col.hint || `Add ${headingOf(col).toLowerCase() || "value"}` : "";
+      inp.placeholder = ghost ? col.hint : "";
       inp.classList.toggle("invalid", col.type === "number" && filled(inp.value) && !isNumber(inp.value));
     });
   });
@@ -234,16 +248,20 @@ rowsEl.addEventListener("paste", (e) => {
   schedule(0);
 });
 
-// Renaming a column: the axis (or legend) follows as you type
+// Renaming a layer: the legend follows as you type
 headEl.addEventListener("input", (e) => {
   const key = e.target.dataset.col;
   if (!key) return;
-  const layer = /^l\d+$/.test(key) ? Number(key.slice(1)) : null;
-  if (layer !== null) state.layers[layer] = e.target.value;
-  else state.headings[key] = e.target.value;
-  refreshRowMarks();
+  state.layers[Number(key.slice(1))] = e.target.value;
   schedule();
 });
+
+// The X / Y column headings show the axis names as they're typed
+function syncHeads() {
+  headEl.querySelectorAll(".col-name").forEach((el) => {
+    el.textContent = headingOf(columns().find((c) => c.key === el.dataset.col));
+  });
+}
 
 headEl.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || !e.target.dataset.col) return;
@@ -311,7 +329,7 @@ function applyText(text) {
     cols.forEach((c, j) => {
       if (header[j] === undefined) return;
       if (c.layer !== undefined) state.layers[c.layer] = header[j];
-      else state.headings[c.key] = header[j];
+      else if (AXIS_FIELDS[j]) $(AXIS_FIELDS[j]).value = header[j];
     });
     lines = lines.slice(1);
   }
@@ -407,9 +425,6 @@ function applyKind(kind) {
   state.kind = kind;
   typeSelect.value = kind;
   $("#chartName").textContent = chartNameOf(kind);
-  $("#yLabelField").hidden = !spec().yField;
-  $("#colorField").hidden = !!spec().layers; // layers have their own colors
-  $(".layout").classList.toggle("wide-controls", !!spec().layers);
   resetTable();
   setMode(state.mode);
 }
@@ -440,8 +455,6 @@ resetDialog.addEventListener("close", () => {
 // Color picker: shows one color (the first in PALETTE to start); the arrows (or Left/Right keys) step through the palette, wrapping.
 const picker = $(".color-picker");
 const palette = JSON.parse(picker.dataset.palette); // [[name, hex], ...] in PALETTE order
-let colorIndex = 0;
-
 function stepColor(step) {
   colorIndex = (colorIndex + step + palette.length) % palette.length;
   const [name, hex] = palette[colorIndex];
@@ -449,6 +462,7 @@ function stepColor(step) {
   $("#colorChip").style.setProperty("--c", hex);
   $("#colorName").textContent = name.charAt(0).toUpperCase() + name.slice(1);
   $("#colorPos").textContent = `${colorIndex + 1} / ${palette.length}`;
+  headEl.querySelectorAll(".layer-chip").forEach((chip, n) => chip.style.setProperty("--c", layerColor(n)));
   document.documentElement.style.setProperty("--accent", hex);
   schedule(0);
 }
@@ -464,16 +478,23 @@ picker.addEventListener("keydown", (e) => {
   }
 });
 
-["#title", "#yLabel"].forEach((id) => $(id).addEventListener("input", () => schedule()));
+["#title", "#xLabel", "#yLabel"].forEach((id) =>
+  $(id).addEventListener("input", () => {
+    syncHeads();
+    schedule();
+  })
+);
 
-// Enter in a field moves on: title -> y-axis name (if the chart has one) -> first table cell
-["#title", "#yLabel"].forEach((id) =>
+// Enter in a field moves on: title -> X axis name -> Y axis name -> the first table cell
+const NEXT_ON_ENTER = { "#title": "#xLabel", "#xLabel": "#yLabel" };
+["#title", "#xLabel", "#yLabel"].forEach((id) =>
   $(id).addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    if (id === "#title" && !$("#yLabelField").hidden) {
-      $("#yLabel").focus();
-      $("#yLabel").select();
+    const next = NEXT_ON_ENTER[id];
+    if (next) {
+      $(next).focus();
+      $(next).select();
     } else if (state.mode === "table") {
       focusCell(0);
     } else {
@@ -664,10 +685,10 @@ async function draw() {
       body: JSON.stringify({
         kind: state.kind,
         rows: state.rows.filter(isComplete),
-        headings: state.headings,
         layers: state.layers,
         color: state.color,
         title: $("#title").value,
+        xLabel: $("#xLabel").value,
         yLabel: $("#yLabel").value,
         ...drawnSize,
       }),
