@@ -358,8 +358,7 @@ function hints(mode) {
   if (mode === "table") {
     return (
       '<span class="hint-item"><kbd>Enter</kbd> next</span>' +
-      '<span class="hint-item"><kbd>↑↓</kbd> move</span>' +
-      '<span class="hint-item">Paste from Excel</span>'
+      '<span class="hint-item"><kbd>↑↓</kbd> move</span>'
     );
   }
   const names = columns().map(headingOf).join(", ");

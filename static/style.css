@@ -72,10 +72,21 @@ button { font: inherit; }
   .layout { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
 }
 
+/* The two main panels (data input, chart) are outlined in the chosen color (--accent), printed
+   like the brand dot and the chart's markers: a matte ink gradient, faintly lit at the top left and
+   deepening toward the bottom right, with a tight dark shadow below, like a cut-out pasted on the
+   page. No glow. The outline is a gradient drawn under a transparent border; the panel color fills
+   the inside (padding-box). */
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  border: 2px solid transparent;
   border-radius: var(--radius);
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(155deg,
+      color-mix(in srgb, var(--accent) 92%, white) 0%,
+      color-mix(in srgb, var(--accent) 82%, black) 45%,
+      color-mix(in srgb, var(--accent) 40%, black) 100%) border-box;
+  box-shadow: 0 2px 3px rgb(0 0 0 / 0.8);
 }
 
 .controls section { padding: 24px; }
