@@ -560,16 +560,27 @@ function readGeometry(svg) {
 }
 
 function showChart(svgText) {
-  const before = readGeometry(chartEl.querySelector("svg")); // mid-morph positions, if any
+  const oldSvg = chartEl.querySelector("svg:not(.fading)");
+  const before = readGeometry(oldSvg); // mid-morph positions, if any
   cancelAnimationFrame(morphFrame);
   chartEl.innerHTML = svgText;
   const svg = chartEl.querySelector("svg");
   if (reduceMotion.matches || !svg) return;
   const after = readGeometry(svg);
+  if (before && before.viewBox !== after.viewBox) return crossfade(oldSvg); // chart area resized
   if (isEmpty(after)) return; // blank chart
   if (isEmpty(before)) return drawOn(svg, after);
-  if (before.viewBox !== after.viewBox) return; // chart area resized: just swap
   morph(svg, before, after);
+}
+
+// The chart area was resized: the old render (stretched to the new box) fades out over the
+// new, sharp one, so the redraw doesn't snap
+function crossfade(oldSvg) {
+  oldSvg.classList.add("fading");
+  chartEl.append(oldSvg);
+  oldSvg
+    .animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: "ease-out", fill: "forwards" })
+    .finished.then(() => oldSvg.remove(), () => oldSvg.remove());
 }
 
 // A marker pops in with a little overshoot
@@ -708,12 +719,18 @@ function chartSize() {
   return { width, height };
 }
 
-new ResizeObserver(() => {
+// True while the panel is minimizing or restoring: the chart box changes every frame then, so
+// it is redrawn once, at its final size, when the motion stops (setMinimized).
+let layoutMoving = false;
+
+function redrawIfResized(delay = 150) {
+  if (layoutMoving) return;
   const { width, height } = chartSize();
   if (!drawnSize || Math.abs(width - drawnSize.width) > 2 || Math.abs(height - drawnSize.height) > 2) {
-    schedule(150);
+    schedule(delay);
   }
-}).observe(chartEl);
+}
+new ResizeObserver(() => redrawIfResized()).observe(chartEl);
 
 async function draw() {
   const id = ++requestId;
@@ -755,24 +772,116 @@ async function draw() {
 }
 
 // ---------- Minimizing the panel ----------
-// Minimized, the controls shrink to a thin rail and the chart takes the freed width (the
-// ResizeObserver above redraws it at the new size). Remembered between visits.
+// Minimizing rolls the panel up like a window blind: its bottom edge rises until only a short
+// bar is left at the top, and as it finishes the chart panel glides up and across to fill the
+// full width below it. Restoring runs the other way: the chart glides back to its column, then
+// the blind is pulled down. The chart is only redrawn at its new size once everything has
+// stopped moving (see layoutMoving), and the sharp new render crossfades in (showChart).
+// Remembered between visits.
 const layoutEl = $("#layout");
+const controlsEl = $("#controls");
+const stageEl = $(".stage");
 const hidePanelBtn = $("#hidePanel");
 const showPanelBtn = $("#showPanel");
+const BLIND_BAR_HEIGHT = 72; // the rolled-up bar (= the Chart heading row), outline included; .panel-rail in style.css
+const BLIND_MS = 340;
+const GLIDE_MS = 440;
+const EASE = "cubic-bezier(.65, 0, .35, 1)"; // ease in and out: starts and stops gently
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function setMinimized(min, { focus = false } = {}) {
+// Animates the panel's height between two values, clipping its contents as the edge moves.
+function rollBlind(from, to) {
+  controlsEl.style.overflow = "hidden";
+  const anim = controlsEl.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+    duration: BLIND_MS,
+    easing: EASE,
+  });
+  return anim.finished.finally(() => (controlsEl.style.overflow = ""));
+}
+
+// Moves the chart panel from one on-screen box to another. While it moves it is lifted out of
+// the grid (position: fixed), so the grid can change underneath without the chart jumping; the
+// chart inside scales with it until it is redrawn sharp at the end.
+const box = (r) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+async function glideStage(first, last, delay = 0) {
+  Object.assign(stageEl.style, { position: "fixed", margin: "0", zIndex: "2", ...box(first) });
+  const anim = stageEl.animate([box(first), box(last)], { duration: GLIDE_MS, delay, easing: EASE, fill: "both" });
+  try {
+    await anim.finished;
+  } finally {
+    for (const prop of ["position", "margin", "zIndex", "left", "top", "width", "height"]) stageEl.style[prop] = "";
+    anim.cancel();
+  }
+}
+
+// The layout itself: rolled-up bar or full panel
+function setLayout(min) {
   layoutEl.classList.toggle("minimized", min);
   showPanelBtn.hidden = !min;
   hidePanelBtn.setAttribute("aria-expanded", String(!min));
   showPanelBtn.setAttribute("aria-expanded", String(!min));
+}
+
+// The chart panel's box in the minimized or full layout, measured without painting either
+function stageRectIn(min) {
+  const now = layoutEl.classList.contains("minimized");
+  setLayout(min);
+  const rect = stageEl.getBoundingClientRect();
+  const controlsHeight = controlsEl.offsetHeight;
+  setLayout(now);
+  return { rect, controlsHeight };
+}
+
+async function setMinimized(min, { focus = false, animate = false } = {}) {
+  if (layoutMoving) return;
   try {
     localStorage.setItem("liveplot.minimized", min ? "1" : "");
   } catch {} // storage blocked: just don't remember
-  if (focus) (min ? showPanelBtn : hidePanelBtn).focus();
+  if (!animate || reduceMotion.matches) {
+    setLayout(min);
+    if (focus) (min ? showPanelBtn : hidePanelBtn).focus({ preventScroll: true });
+    return;
+  }
+
+  layoutMoving = true;
+  // Narrow screens stack the chart under the panel, so it just follows the blind's edge
+  const glide = fitsWindow.matches;
+  const first = stageEl.getBoundingClientRect();
+  const target = stageRectIn(min);
+  try {
+    if (min) {
+      // Roll up; the chart sets off just before the blind stops, into the space it frees
+      const fromHeight = controlsEl.offsetHeight;
+      const moves = [
+        rollBlind(fromHeight, BLIND_BAR_HEIGHT).then(() => {
+          setLayout(true);
+          showPanelBtn.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+        }),
+      ];
+      if (glide) moves.push(glideStage(first, target.rect, BLIND_MS * 0.7));
+      await Promise.all(moves);
+    } else {
+      // The chart glides back to its column first, then the blind comes down beside it
+      const moves = [];
+      if (glide) moves.push(glideStage(first, target.rect));
+      moves.push(
+        wait(glide ? GLIDE_MS * 0.55 : 0).then(() => {
+          setLayout(false);
+          return rollBlind(BLIND_BAR_HEIGHT, target.controlsHeight);
+        })
+      );
+      await Promise.all(moves);
+    }
+  } catch {
+    setLayout(min); // an animation was interrupted: settle in the end state
+  } finally {
+    layoutMoving = false;
+    if (focus) (min ? showPanelBtn : hidePanelBtn).focus({ preventScroll: true });
+    redrawIfResized(0);
+  }
 }
-hidePanelBtn.addEventListener("click", () => setMinimized(true, { focus: true }));
-showPanelBtn.addEventListener("click", () => setMinimized(false, { focus: true }));
+hidePanelBtn.addEventListener("click", () => setMinimized(true, { focus: true, animate: true }));
+showPanelBtn.addEventListener("click", () => setMinimized(false, { focus: true, animate: true }));
 try {
   if (localStorage.getItem("liveplot.minimized")) setMinimized(true);
 } catch {}
