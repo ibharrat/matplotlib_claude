@@ -4,10 +4,20 @@ Each draw function takes (ax, data, color), where data comes from plots.parse_ro
 values per column of the chart's data table, keyed as in its `columns`.
 """
 
+import numpy as np
 from matplotlib.ticker import MaxNLocator
 
-from .registry import XY, Column, Layers, register
-from .theme import AXIS, PALETTE, SERIES_LINE, SERIES_MARKERS, SERIES_SHAPES, TEXT_SECONDARY
+from .registry import XY, Column, register
+from .theme import (
+    AXIS,
+    SERIES_LINE,
+    SERIES_MARKERS,
+    SERIES_SHAPES,
+    SERIES_SLICES,
+    SURFACE,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+)
 
 
 def _whole_number_ticks(ax, xs):
@@ -44,16 +54,18 @@ def scatter(ax, data, color):
 
 
 @register(
-    "bar", label="Bar", library="matplotlib", unit="bar",
+    "bar", label="Bar", library="matplotlib", unit="bar", color_per_row=True,
     columns=[
         Column("label", "Category", type="text", tag="X", hint="e.g. Apples"),
         Column("value", "Value", tag="Y", hint="e.g. 12"),
     ],
 )  # fmt: skip
 def bar(ax, data, color):
-    # Bars stay in the order the categories were typed, one per row
+    # Bars stay in the order the categories were typed, one per row, each in its own color
     labels, values = data["label"], data["value"]
-    bars = ax.bar(range(len(values)), values, width=0.7, color=color, linewidth=0, zorder=2)
+    bars = ax.bar(
+        range(len(values)), values, width=0.7, color=data["colors"], linewidth=0, zorder=2
+    )
     ax.set_xticks(range(len(labels)), labels)
     ax.grid(False, axis="x")
     ax.axhline(0, color=AXIS, linewidth=1, zorder=1)
@@ -80,35 +92,55 @@ def stem(ax, data, color):
     container.markerline.set_gid(SERIES_MARKERS)
 
 
-COLORS = list(PALETTE.values())
-
-
-def layer_colors(first, n):
-    """n layer colors: the chosen color, then the ones after it in the palette (no repeats)."""
-    start = COLORS.index(first) if first in COLORS else 0
-    return [COLORS[(start + i) % len(COLORS)] for i in range(n)]
+@register(
+    "pie", label="Pie", library="matplotlib", unit="slice", color_per_row=True, axes=None,
+    columns=[
+        Column("label", "Category", type="text", hint="e.g. Rent"),
+        Column("value", "Amount", hint="e.g. 900", nonnegative=True),
+    ],
+)  # fmt: skip
+def pie(ax, data, color):
+    # Slices go clockwise from 12 o'clock in the order typed, each in its own color, labelled
+    # with its name and share. There are no axes, so only the title is left of the theme.
+    ax.set_axis_off()
+    labels, values = data["label"], data["value"]
+    total = sum(values)
+    if not total:
+        ax.text(
+            0.5, 0.5, "Enter an amount above 0", transform=ax.transAxes,
+            ha="center", va="center", color=TEXT_MUTED, fontsize=13,
+        )  # fmt: skip
+        return
+    wedges, texts = ax.pie(
+        values, labels=[f"{name}  {v / total:.0%}" for name, v in zip(labels, values, strict=True)],
+        colors=data["colors"], startangle=90, counterclock=False, labeldistance=1.12,
+        wedgeprops={"linewidth": 2, "edgecolor": SURFACE}, textprops={"color": TEXT_PRIMARY},
+    )  # fmt: skip
+    # Keep the axes the full width so the title stays at the left, like every other chart
+    ax.set_autoscale_on(True)  # pie() fixes the limits; let the equal aspect widen them
+    ax.set_aspect("equal", adjustable="datalim")
+    for i, wedge in enumerate(wedges):
+        wedge.set_gid(f"{SERIES_SLICES}-{i}")
 
 
 @register(
-    "stack", label="Stacked area", library="matplotlib", name="Stacked area chart", unit="row",
-    columns=[Column("x", "X", tag="X", hint="e.g. 2020")],
-    layers=Layers(name="Layer", start=2, max=6),
+    "histogram", label="Histogram", library="matplotlib", name="Histogram", unit="value",
+    axes=("Value", "Count"),
+    columns=[Column("x", "Value", tag="X", hint="e.g. 7")],
 )  # fmt: skip
-def stack(ax, data, color):
-    _whole_number_ticks(ax, data["x"])
-    # Each layer sits on top of the ones before it. The first takes the chosen color.
-    order = sorted(range(len(data["x"])), key=lambda i: data["x"][i])
-    xs = [data["x"][i] for i in order]
-    names = [name for name, _ in data["layers"]]
-    values = [[vals[i] for i in order] for _, vals in data["layers"]]
-    areas = ax.stackplot(
-        xs, values, labels=names, colors=layer_colors(color, len(values)), linewidth=0, zorder=2
-    )
-    for i, area in enumerate(areas):
-        area.set_gid(f"{SERIES_SHAPES}-{i}")
-    # Legend to the right of the chart, listed in the order the layers stack (top first)
-    handles, labels = ax.get_legend_handles_labels()
-    ax.legend(
-        handles[::-1], labels[::-1], loc="upper left", bbox_to_anchor=(1.02, 1), frameon=False,
-        labelcolor=TEXT_SECONDARY, handlelength=1, handleheight=1, borderaxespad=0,
-    )  # fmt: skip
+def histogram(ax, data, color):
+    # How many values fall in each range. Whole numbers close together get one bar per number,
+    # centered on it; otherwise matplotlib picks the ranges.
+    xs = data["x"]
+    lo, hi = min(xs), max(xs)
+    if all(float(x).is_integer() for x in xs) and hi - lo <= 40:
+        bins = np.arange(lo - 0.5, hi + 1.5)
+        _whole_number_ticks(ax, xs)
+    else:
+        bins = "auto"
+    _, _, bars = ax.hist(xs, bins=bins, color=color, rwidth=0.92, linewidth=0, zorder=2)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.grid(False, axis="x")
+    ax.axhline(0, color=AXIS, linewidth=1, zorder=1)
+    for i, rect in enumerate(bars):
+        rect.set_gid(f"{SERIES_SHAPES}-{i}")

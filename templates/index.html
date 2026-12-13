@@ -17,10 +17,20 @@
     <span id="chartName" class="tag">{{ (charts|first).name }}</span>
   </header>
 
-  <main class="layout">
-    <aside class="panel controls">
+  <main class="layout" id="layout">
+    <aside class="panel controls" id="controls">
+      <!-- Shown only while the panel is minimized: a thin strip that brings it back -->
+      <button type="button" id="showPanel" class="panel-rail" aria-controls="controls"
+              aria-expanded="false" title="Show chart settings and data" hidden>
+        <span class="rail-chevron"></span><span class="rail-label">Chart &amp; data</span>
+      </button>
       <section class="chart-setup">
-        <h2>Chart</h2>
+        <div class="setup-head">
+          <h2>Chart</h2>
+          <!-- Minimizes this panel so the chart gets the whole width -->
+          <button type="button" id="hidePanel" class="panel-toggle" aria-controls="controls"
+                  aria-expanded="true" aria-label="Minimize panel" title="Minimize panel for a bigger chart"></button>
+        </div>
         <label class="field">
           <span class="field-label">Chart type</span>
           <span class="select-wrap">
@@ -38,7 +48,8 @@
         </label>
         <!-- The same for every chart; app.js sets each chart's starting names. The data table's
              X and Y column headings show these names. -->
-        <div class="field-pair">
+        <!-- Hidden for a chart without axes (pie) -->
+        <div class="field-pair" id="axisFields">
           <label class="field">
             <span class="field-label"><span class="axis-tag">X</span>Axis name</span>
             <input id="xLabel" type="text" value="" placeholder="e.g. Month" autocomplete="off">
@@ -48,7 +59,8 @@
             <input id="yLabel" type="text" value="" placeholder="e.g. Sales" autocomplete="off">
           </label>
         </div>
-        <!-- With layers, the first layer takes this color and the next ones follow in order -->
+        <!-- For a chart with a color per row (bar, pie) this is the first row's color, and the
+             rest follow in palette order; each row's color square in the table changes it -->
         <div class="field">
           <span class="field-label" id="colorLabel">Color</span>
           <!-- One color at a time: the arrows (or Left/Right keys) step through the palette -->
@@ -76,7 +88,7 @@
 
         <div id="tableView" class="grid">
           <!-- Built by app.js from the chart's columns: the only part of the controls that differs
-               between charts. X / Y headings show the axis names; layer names are edited here. -->
+               between charts. X / Y headings show the axis names. -->
           <div id="gridHead" class="grid-head"></div>
           <div id="rows" class="rows"></div>
         </div>
@@ -99,6 +111,17 @@
     </section>
   </main>
 
+  <!-- Opened from a row's color square (charts with a color per row): every color to pick from -->
+  <div id="colorMenu" class="color-menu" role="dialog" aria-label="Choose a color" hidden>
+    <div class="color-menu-title" id="colorMenuTitle"></div>
+    <div class="color-menu-grid">
+      {% for name, hex in palette.items() %}
+      <button type="button" class="color-option" data-color="{{ name }}" style="--c: {{ hex }}"
+              title="{{ name|capitalize }}" aria-label="{{ name|capitalize }}"></button>
+      {% endfor %}
+    </div>
+  </div>
+
   <!-- Shown before switching chart type when there is data to lose -->
   <dialog id="resetDialog" class="dialog" aria-labelledby="resetTitle">
     <form method="dialog">
@@ -111,7 +134,7 @@
     </form>
   </dialog>
 
-  <!-- Each chart's data table: its columns, and whether it has layers (app.py chart_spec) -->
+  <!-- Each chart's data table: its columns and starting axis names (app.py chart_spec) -->
   <script id="chartSpecs" type="application/json">{{ specs|tojson }}</script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>

@@ -59,6 +59,9 @@ SERIES_MARKERS = "series-markers"
 # with SERIES_SHAPES is one shape, in x order. Tag a collection SERIES_SHAPES, or separate
 # patches f"{SERIES_SHAPES}-{i}".
 SERIES_SHAPES = "series-shapes"
+# Pie slices: each wedge f"{SERIES_SLICES}-{i}". They don't morph (their outlines are curves);
+# the browser sweeps them in around the pie's center.
+SERIES_SLICES = "series-slices"
 TEXT_MUTED = "#6b6b6b"
 # Without this, every render logs "findfont: Font family 'Jost' not found".
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
@@ -103,7 +106,7 @@ def shade_series(svg, color):
     with a dark, matte radial gradient (a faint highlight up-left, deepening to the rim), and the
     line and markers go through a "paper" filter: a fine grain like printed ink, a shaded lower
     edge, and a tight dark shadow below, as if cut from a magazine page and pasted on. No glow.
-    Only the series groups (SERIES_LINE, SERIES_MARKERS, SERIES_SHAPES*) change.
+    Only the series groups (SERIES_LINE, SERIES_MARKERS, SERIES_SHAPES*, SERIES_SLICES*) change.
     """
     viewbox = re.search(r'viewBox="([\d.\s-]+)"', svg).group(1)
     # The filter region is the whole figure in user units: a box relative to the series would be
@@ -140,7 +143,11 @@ def shade_series(svg, color):
 """
     for gid in (SERIES_LINE, SERIES_MARKERS):
         svg = svg.replace(f'<g id="{gid}">', f'<g id="{gid}" filter="url(#{paper})">', 1)
-    svg = re.sub(rf'<g id="({SERIES_SHAPES}[^"]*)">', rf'<g id="\1" filter="url(#{paper})">', svg)
+    svg = re.sub(
+        rf'<g id="((?:{SERIES_SHAPES}|{SERIES_SLICES})[^"]*)">',
+        rf'<g id="\1" filter="url(#{paper})">',
+        svg,
+    )
     start = svg.find(f'<g id="{SERIES_MARKERS}"')
     if start != -1:
         head, tail = svg[:start], svg[start:]

@@ -1,7 +1,6 @@
 // ---------- State ----------
 // Each chart type declares the data it needs as table columns (plots/registry.py, sent in
-// #chartSpecs): a bar chart asks for a category and a value, a stacked area chart for an X value
-// and one column per layer. The table, the text view and the request follow those columns; the
+// #chartSpecs): a line chart asks for X and Y, a bar chart for a category and a value. The table, the text view and the request follow those columns; the
 // rest of the controls (title, axis names, color) are the same for every chart.
 // rows always ends with one empty "ghost" row, so there's always somewhere to type.
 const SPECS = Object.fromEntries(JSON.parse(document.querySelector("#chartSpecs").textContent).map((s) => [s.key, s]));
@@ -11,7 +10,6 @@ const state = {
   color: "blue",
   mode: "table",
   rows: [], // [{column key: text}], starts blank: the chart forms as the user types
-  layers: [], // layer names, for charts with layers; their cells are keyed l0, l1, ...
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -25,45 +23,36 @@ const spec = () => SPECS[state.kind];
 const isNumber = (v) => v.trim() !== "" && Number.isFinite(Number(v));
 const filled = (v) => (v ?? "").trim() !== "";
 
-// Layer n takes the color n steps after the chosen one in the palette (plots layer_colors())
-const PALETTE_HEX = JSON.parse($(".color-picker").dataset.palette).map(([, hex]) => hex);
-const layerColor = (n) => PALETTE_HEX[(colorIndex + n) % PALETTE_HEX.length];
+// Colors: [[name, hex], ...] in PALETTE order. The chosen color (colorIndex) outlines the panels;
+// for a chart with a color per row (bar, pie) it is also the first row's color, and the other rows
+// follow it in palette order unless the user picked one for that row (row._color, a palette name).
+const palette = JSON.parse($(".color-picker").dataset.palette);
 let colorIndex = 0; // the chosen color's place in the palette
+const paletteIndex = (name) => palette.findIndex(([n]) => n === name);
+const rowColor = (i) => state.rows[i]?._color ?? palette[(colorIndex + i) % palette.length][0];
+const hexOf = (name) => palette[paletteIndex(name)][1];
 
-// Every column of the table, in order: the chart's own, then one per layer
-function columns() {
-  const s = spec();
-  const fixed = s.columns.map((c) => ({ ...c }));
-  const layers = state.layers.map((name, i) => ({
-    key: `l${i}`, name: `${s.layers.name} ${i + 1}`, type: "number", layer: i, hint: "e.g. 12",
-  }));
-  return [...fixed, ...layers];
-}
-// The first two columns are headed by the axis names; a layer by its own name
+// The table's columns, in order
+const columns = () => spec().columns;
+// The first two columns are headed by the axis names
 const AXIS_FIELDS = ["#xLabel", "#yLabel"];
 function headingOf(col) {
-  if (col.layer !== undefined) return state.layers[col.layer] || col.name;
   const field = AXIS_FIELDS[spec().columns.findIndex((c) => c.key === col.key)];
   return (field && $(field).value.trim()) || col.name;
 }
 
 const isBlank = (row) => columns().every((c) => !filled(row[c.key]));
 const filledRows = () => state.rows.filter((r) => !isBlank(r));
-// A row is sent once every column it needs has something in it (for layers, any one of them),
-// so half-typed rows don't flash an error
-function isComplete(row) {
-  const cols = columns();
-  const fixed = cols.filter((c) => c.layer === undefined);
-  const layers = cols.filter((c) => c.layer !== undefined);
-  return fixed.every((c) => filled(row[c.key])) && (!layers.length || layers.some((c) => filled(row[c.key])));
-}
+// A row is sent once every column has something in it, so half-typed rows don't flash an error
+const isComplete = (row) => columns().every((c) => filled(row[c.key]));
 
-// Fresh table for the current chart type: its starting axis names and layers, no rows
+// Fresh table for the current chart type: its starting axis names, no rows
 function resetTable() {
   const s = spec();
   $("#xLabel").value = s.axes[0];
   $("#yLabel").value = s.axes[1];
-  state.layers = s.layers ? Array.from({ length: s.layers.start }, (_, i) => `${s.layers.name} ${i + 1}`) : [];
+  $("#axisFields").hidden = !s.hasAxes; // a pie has no axes
+  $("#colorLabel").textContent = s.colorPerRow ? "First color" : "Color";
   state.rows = [];
   textEl.value = "";
 }
@@ -77,49 +66,36 @@ function ensureGhostRow() {
 // ---------- Table view ----------
 const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
-// The table's grid: row number, one track per column, and the remove / add-layer column
+// The table's grid: row number, a color square (charts with a color per row), one track per
+// column, and the remove column
 function layoutGrid() {
   const n = columns().length;
-  const tracks = `40px repeat(${n}, minmax(96px, 1fr)) 34px`;
-  $("#tableView").style.setProperty("--tracks", tracks);
-  $("#tableView").style.setProperty("--min-width", `${74 + n * 96}px`);
+  const swatch = spec().colorPerRow ? "36px " : "";
+  $("#tableView").style.setProperty("--tracks", `40px ${swatch}repeat(${n}, minmax(96px, 1fr)) 34px`);
 }
 
-// X / Y headings show the axis names (edited in the fields above); layer names are edited here
+// X / Y headings show the axis names, edited in the fields above
 function renderHead() {
-  const s = spec();
-  const cols = columns();
   headEl.innerHTML =
     '<span class="idx">#</span>' +
-    cols
+    (spec().colorPerRow ? '<span class="color-head" title="Color"></span>' : "") +
+    columns()
       .map((c) => {
-        const badge =
-          c.layer !== undefined
-            ? `<span class="layer-chip" style="--c: ${layerColor(c.layer)}"></span>`
-            : c.tag
-              ? `<span class="axis-tag">${c.tag}</span>`
-              : "";
-        const remove =
-          c.layer !== undefined && state.layers.length > 1
-            ? `<button type="button" class="remove-layer" data-layer="${c.layer}" aria-label="Remove ${esc(headingOf(c))}">×</button>`
-            : "";
-        const name =
-          c.layer !== undefined
-            ? `<input class="layer-name" data-col="${c.key}" value="${esc(state.layers[c.layer])}" placeholder="${esc(c.name)}"
-                autocomplete="off" spellcheck="false" aria-label="Name of ${esc(c.name)}" title="Rename this layer">`
-            : `<span class="col-name" data-col="${c.key}">${esc(headingOf(c))}</span>`;
-        return `<span class="col-head">${badge}${name}${remove}</span>`;
+        const badge = c.tag ? `<span class="axis-tag">${c.tag}</span>` : "";
+        return `<span class="col-head">${badge}<span class="col-name" data-col="${c.key}">${esc(headingOf(c))}</span></span>`;
       })
       .join("") +
-    (s.layers && state.layers.length < s.layers.max
-      ? `<button type="button" class="add-layer" title="Add a layer" aria-label="Add a layer">+</button>`
-      : "<span></span>");
+    "<span></span>";
 }
 
 function rowHtml(i) {
   const cols = columns();
   return (
     `<span class="idx">${i + 1}</span>` +
+    (spec().colorPerRow
+      ? `<span class="row-color-cell"><button type="button" class="row-color" data-i="${i}" title="Change this color"
+          aria-haspopup="dialog"></button></span>`
+      : "") +
     cols
       .map(
         (c) => `<input ${c.type === "number" ? 'inputmode="decimal"' : ""} autocomplete="off" data-i="${i}" data-k="${c.key}"
@@ -140,6 +116,7 @@ function addRowEl(i) {
 
 function renderTable() {
   ensureGhostRow();
+  adoptFirstColor();
   layoutGrid();
   renderHead();
   rowsEl.innerHTML = "";
@@ -155,6 +132,11 @@ function refreshRowMarks() {
     const ghost = i === last && isBlank(state.rows[i]);
     row.classList.toggle("ghost", ghost);
     row.querySelector(".idx").textContent = ghost ? "+" : i + 1; // the next row to fill
+    const chip = row.querySelector(".row-color");
+    if (chip) {
+      chip.style.setProperty("--c", hexOf(rowColor(i)));
+      chip.setAttribute("aria-label", `Color of row ${i + 1}: ${rowColor(i)}. Change`);
+    }
     row.querySelectorAll("input").forEach((inp) => {
       const col = cols[inp.dataset.k];
       inp.placeholder = ghost ? col.hint : "";
@@ -226,6 +208,7 @@ rowsEl.addEventListener("keydown", (e) => {
 });
 
 rowsEl.addEventListener("click", (e) => {
+  if (e.target.classList.contains("row-color")) return openColorMenu(Number(e.target.dataset.i), e.target);
   if (!e.target.classList.contains("remove")) return;
   state.rows.splice(Number(e.target.dataset.i), 1);
   renderTable();
@@ -239,21 +222,13 @@ rowsEl.addEventListener("paste", (e) => {
   const text = e.clipboardData.getData("text");
   if (!/[\n\t,;]|\S\s+\S/.test(text.trim())) return; // single value: normal paste
   e.preventDefault();
-  const rows = applyText(text);
-  if (!rows.length) return;
   const start = Number(i);
+  const rows = keepColors(applyText(text), state.rows.slice(start));
+  if (!rows.length) return;
   state.rows.splice(start, rows.length, ...rows);
   renderTable();
   focusCell(Math.min(start + rows.length, state.rows.length - 1));
   schedule(0);
-});
-
-// Renaming a layer: the legend follows as you type
-headEl.addEventListener("input", (e) => {
-  const key = e.target.dataset.col;
-  if (!key) return;
-  state.layers[Number(key.slice(1))] = e.target.value;
-  schedule();
 });
 
 // The X / Y column headings show the axis names as they're typed
@@ -263,45 +238,11 @@ function syncHeads() {
   });
 }
 
-headEl.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || !e.target.dataset.col) return;
-  e.preventDefault();
-  focusCell(0, e.target.dataset.col);
-});
-
-headEl.addEventListener("click", (e) => {
-  if (e.target.classList.contains("add-layer")) {
-    state.layers.push(`${spec().layers.name} ${state.layers.length + 1}`);
-    renderTable();
-    const input = headEl.querySelector(`[data-col="l${state.layers.length - 1}"]`);
-    input.focus();
-    input.select();
-    schedule(0);
-  }
-  if (e.target.classList.contains("remove-layer")) {
-    removeLayer(Number(e.target.dataset.layer));
-  }
-});
-
-// Drop layer n and shift the later layers' cells down one key (l3 -> l2, ...)
-function removeLayer(n) {
-  const count = state.layers.length;
-  state.layers.splice(n, 1);
-  state.rows.forEach((row) => {
-    for (let j = n; j < count - 1; j++) row[`l${j}`] = row[`l${j + 1}`];
-    delete row[`l${count - 1}`];
-  });
-  state.rows = state.rows.filter((r, i) => i === state.rows.length - 1 || !isBlank(r));
-  renderTable();
-  schedule(0);
-}
-
 // ---------- Text view ----------
 // One row per line, cells in column order. Separators: comma, tab or semicolon; or spaces when a
 // line has none of those (then a text first column takes every word but the numbers at the end).
 // A line of just one value is that row's last number, with the first column counting 1, 2, 3...
-// A first line whose number cells aren't numbers (a CSV header) names the columns.
-// For a chart with layers, every value after the fixed columns is a layer.
+// A first line whose number cells aren't numbers (a CSV header) names the axes.
 function splitLine(line, fixedCols) {
   if (/[,;\t]/.test(line)) return line.split(/\s*[,;\t]\s*/);
   const words = line.split(/\s+/);
@@ -311,25 +252,14 @@ function splitLine(line, fixedCols) {
   return [words.slice(0, n).join(" "), ...words.slice(n)];
 }
 
-// Parse text into rows for the current chart, adopting a header line's names and, for a chart
-// with layers, as many layers as the widest line has (within its limits)
+// Parse text into rows for the current chart, adopting a header line's names as the axis names
 function applyText(text) {
-  const s = spec();
-  const fixed = s.columns;
-  let lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => splitLine(l, fixed));
-  if (s.layers && lines.length) {
-    const widest = Math.max(...lines.map((parts) => parts.length - fixed.length));
-    const count = Math.min(Math.max(widest, 1), s.layers.max);
-    while (state.layers.length < count) state.layers.push(`${s.layers.name} ${state.layers.length + 1}`);
-    if (state.layers.length > count) state.layers.length = count;
-  }
   const cols = columns();
+  let lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => splitLine(l, cols));
   const header = lines[0];
   if (header && header.length > 1 && cols.every((c, j) => c.type !== "number" || !isNumber(header[j] ?? ""))) {
     cols.forEach((c, j) => {
-      if (header[j] === undefined) return;
-      if (c.layer !== undefined) state.layers[c.layer] = header[j];
-      else if (AXIS_FIELDS[j]) $(AXIS_FIELDS[j]).value = header[j];
+      if (header[j] !== undefined && AXIS_FIELDS[j]) $(AXIS_FIELDS[j]).value = header[j];
     });
     lines = lines.slice(1);
   }
@@ -346,7 +276,7 @@ function rowsToText() {
 }
 
 textEl.addEventListener("input", () => {
-  state.rows = applyText(textEl.value);
+  state.rows = keepColors(applyText(textEl.value), state.rows);
   $("#hint").innerHTML = hints("text"); // a header line may have renamed the columns
   ensureGhostRow();
   refreshRowMarks();
@@ -358,7 +288,8 @@ function hints(mode) {
   if (mode === "table") {
     return (
       '<span class="hint-item"><kbd>Enter</kbd> next</span>' +
-      '<span class="hint-item"><kbd>↑↓</kbd> move</span>'
+      '<span class="hint-item"><kbd>↑↓</kbd> move</span>' +
+      (spec().colorPerRow ? '<span class="hint-item">Click a color square to change it</span>' : "")
     );
   }
   const names = columns().map(headingOf).join(", ");
@@ -366,10 +297,19 @@ function hints(mode) {
     '<span class="hint-item">A first line of names labels the columns</span>';
 }
 
+// Rows rebuilt from text keep the colors picked for the rows they replace, by position
+function keepColors(rows, old) {
+  rows.forEach((row, j) => {
+    if (old[j]?._color) row._color = old[j]._color;
+  });
+  return rows;
+}
+
 function textPlaceholder() {
   const s = spec();
   if (s.key === "bar") return "Apples, 12\nPears, 7\nPlums, 9";
-  if (s.layers) return "Year, Rent, Food\n2022, 900, 400\n2023, 950, 420\n2024, 1000, 460";
+  if (s.key === "pie") return "Rent, 900\nFood, 400\nFun, 150";
+  if (s.key === "histogram") return "7\n6.5\n8\n7";
   return "1, 2\n2, 3.5\n3, 3";
 }
 
@@ -453,18 +393,98 @@ resetDialog.addEventListener("close", () => {
 
 // Color picker: shows one color (the first in PALETTE to start); the arrows (or Left/Right keys) step through the palette, wrapping.
 const picker = $(".color-picker");
-const palette = JSON.parse(picker.dataset.palette); // [[name, hex], ...] in PALETTE order
 function stepColor(step) {
-  colorIndex = (colorIndex + step + palette.length) % palette.length;
+  setColor((colorIndex + step + palette.length) % palette.length);
+}
+function setColor(index) {
+  colorIndex = index;
   const [name, hex] = palette[colorIndex];
   state.color = name;
   $("#colorChip").style.setProperty("--c", hex);
   $("#colorName").textContent = name.charAt(0).toUpperCase() + name.slice(1);
   $("#colorPos").textContent = `${colorIndex + 1} / ${palette.length}`;
-  headEl.querySelectorAll(".layer-chip").forEach((chip, n) => chip.style.setProperty("--c", layerColor(n)));
   document.documentElement.style.setProperty("--accent", hex);
+  refreshRowMarks(); // row color squares that follow the chosen color
   schedule(0);
 }
+
+// The first row's color is the chosen color. If a row with its own color becomes the first (the
+// one above it was removed), its color becomes the chosen color, so nothing changes color.
+function adoptFirstColor() {
+  const first = state.rows[0];
+  if (!first?._color) return;
+  const index = paletteIndex(first._color);
+  delete first._color;
+  if (index !== colorIndex) setColor(index);
+}
+
+// ---------- A row's color (charts with a color per row) ----------
+// Its square in the table opens a menu of every color; picking one colors that row. Picking for
+// the first row changes the chosen color (and the panel outlines), like the arrows above.
+const colorMenu = $("#colorMenu");
+const colorOptions = [...colorMenu.querySelectorAll(".color-option")];
+let menuRow = null;
+let menuOpener = null;
+
+function openColorMenu(i, opener) {
+  menuRow = i;
+  menuOpener = opener;
+  const name = state.rows[i][columns()[0].key]?.trim();
+  $("#colorMenuTitle").textContent = name ? `Color for ${name}` : `Color for row ${i + 1}`;
+  const current = rowColor(i);
+  colorOptions.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.color === current)));
+  colorMenu.hidden = false;
+  // Beside the square, kept inside the window
+  const box = opener.getBoundingClientRect();
+  const { width, height } = colorMenu.getBoundingClientRect();
+  colorMenu.style.left = `${Math.min(box.right + 8, innerWidth - width - 8)}px`;
+  colorMenu.style.top = `${Math.max(8, Math.min(box.top - 12, innerHeight - height - 8))}px`;
+  colorOptions[paletteIndex(current)].focus();
+}
+
+function closeColorMenu({ refocus = true } = {}) {
+  if (colorMenu.hidden) return;
+  colorMenu.hidden = true;
+  if (refocus) menuOpener?.focus();
+  menuRow = menuOpener = null;
+}
+
+colorMenu.addEventListener("click", (e) => {
+  const name = e.target.dataset.color;
+  if (!name || menuRow === null) return;
+  if (menuRow === 0) {
+    setColor(paletteIndex(name));
+  } else {
+    state.rows[menuRow]._color = name;
+    refreshRowMarks();
+    schedule(0);
+  }
+  closeColorMenu();
+});
+
+// Arrow keys move around the grid of colors; Esc closes; Tab stays inside
+const MENU_COLS = 5;
+colorMenu.addEventListener("keydown", (e) => {
+  const at = colorOptions.indexOf(document.activeElement);
+  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -MENU_COLS, ArrowDown: MENU_COLS }[e.key];
+  if (step && at !== -1) {
+    e.preventDefault();
+    colorOptions[(at + step + colorOptions.length) % colorOptions.length].focus();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    closeColorMenu();
+  } else if (e.key === "Tab") {
+    e.preventDefault();
+  }
+});
+
+document.addEventListener("pointerdown", (e) => {
+  if (!colorMenu.hidden && !colorMenu.contains(e.target) && e.target !== menuOpener) {
+    closeColorMenu({ refocus: false });
+  }
+});
+addEventListener("resize", () => closeColorMenu({ refocus: false }));
+rowsEl.addEventListener("scroll", () => closeColorMenu({ refocus: false }));
 
 picker.querySelectorAll(".color-step").forEach((btn) =>
   btn.addEventListener("click", () => stepColor(Number(btn.dataset.step)))
@@ -506,7 +526,7 @@ const NEXT_ON_ENTER = { "#title": "#xLabel", "#xLabel": "#yLabel" };
 // matplotlib draws every frame's chart; JS only moves what it drew between two renders.
 // plots/theme.py tags the series: #series-line is one <path> through the points (sorted by x),
 // #series-markers holds one <use x y> per point, and each <path> under an id starting
-// "series-shapes" is a bar, stem or stacked layer. The first points draw on like a pen stroke (shapes grow
+// "series-shapes" is a bar or stem. The first points draw on like a pen stroke (shapes grow
 // up from their baseline); after that everything morphs vertex by vertex, and new points, bars
 // or stems grow out of the last old one.
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -525,7 +545,8 @@ function vertices(path) {
 }
 
 const shapePaths = (svg) => [...svg.querySelectorAll('[id^="series-shapes"] path')];
-const isEmpty = (geo) => !geo || (!geo.line.length && !geo.marks.length && !geo.shapes.length);
+const slicePaths = (svg) => [...svg.querySelectorAll('[id^="series-slices"] path')];
+const isEmpty = (geo) => !geo || (!geo.line.length && !geo.marks.length && !geo.shapes.length && !geo.slices);
 
 function readGeometry(svg) {
   if (!svg) return null;
@@ -535,7 +556,7 @@ function readGeometry(svg) {
     Number(u.getAttribute("y")),
   ]);
   const shapes = shapePaths(svg).map(vertices);
-  return { viewBox: svg.getAttribute("viewBox"), line, marks, shapes };
+  return { viewBox: svg.getAttribute("viewBox"), line, marks, shapes, slices: slicePaths(svg).length };
 }
 
 function showChart(svgText) {
@@ -595,6 +616,28 @@ function drawOn(svg, geo) {
       fill: "backwards",
     });
   });
+  sweepIn(svg);
+}
+
+// Pie slices (curved outlines, so they don't morph): from blank, the pie turns in from a quarter
+// turn back and grows out of its center, each slice a moment after the one before it
+function sweepIn(svg) {
+  const slices = slicePaths(svg);
+  if (!slices.length) return;
+  const boxes = slices.map((el) => el.getBBox());
+  const cx = (Math.min(...boxes.map((b) => b.x)) + Math.max(...boxes.map((b) => b.x + b.width))) / 2;
+  const cy = (Math.min(...boxes.map((b) => b.y)) + Math.max(...boxes.map((b) => b.y + b.height))) / 2;
+  slices.forEach((el, i) => {
+    el.style.transformBox = "view-box";
+    el.style.transformOrigin = `${cx}px ${cy}px`;
+    el.animate(
+      [
+        { transform: "rotate(-90deg) scale(0.2)", opacity: 0 },
+        { transform: "rotate(0deg) scale(1)", opacity: 1 },
+      ],
+      { duration: 700, delay: (i / slices.length) * 350, easing: "cubic-bezier(.2, .9, .3, 1.05)", fill: "backwards" }
+    );
+  });
 }
 
 // "M x y L x y ..." through pts, closed if the original path was
@@ -609,8 +652,8 @@ function morph(svg, before, after) {
   const from = (old, now) => now.map((p, i) => old[i] ?? old.at(-1) ?? p); // new ones start at the old end
   const lineFrom = from(oldLine, after.line);
   const markFrom = from(oldMarks, after.marks);
-  // Shapes match by position too; a new bar, stem or layer slides out of the last old one.
-  // An outline that gained or lost vertices (a stacked layer after a row is added) is stretched
+  // Shapes match by position too; a new bar or stem slides out of the last old one.
+  // An outline that gained or lost vertices is stretched
   // from the old one, each new vertex starting at the old vertex the same fraction around.
   const shapes = shapePaths(svg);
   const closed = shapes.map((el) => /z\s*$/i.test(el.getAttribute("d")));
@@ -684,7 +727,7 @@ async function draw() {
       body: JSON.stringify({
         kind: state.kind,
         rows: state.rows.filter(isComplete),
-        layers: state.layers,
+        colors: state.rows.map((row, i) => [row, i]).filter(([row]) => isComplete(row)).map(([, i]) => rowColor(i)),
         color: state.color,
         title: $("#title").value,
         xLabel: $("#xLabel").value,
@@ -710,6 +753,29 @@ async function draw() {
     if (id === requestId) chartEl.classList.remove("loading");
   }
 }
+
+// ---------- Minimizing the panel ----------
+// Minimized, the controls shrink to a thin rail and the chart takes the freed width (the
+// ResizeObserver above redraws it at the new size). Remembered between visits.
+const layoutEl = $("#layout");
+const hidePanelBtn = $("#hidePanel");
+const showPanelBtn = $("#showPanel");
+
+function setMinimized(min, { focus = false } = {}) {
+  layoutEl.classList.toggle("minimized", min);
+  showPanelBtn.hidden = !min;
+  hidePanelBtn.setAttribute("aria-expanded", String(!min));
+  showPanelBtn.setAttribute("aria-expanded", String(!min));
+  try {
+    localStorage.setItem("liveplot.minimized", min ? "1" : "");
+  } catch {} // storage blocked: just don't remember
+  if (focus) (min ? showPanelBtn : hidePanelBtn).focus();
+}
+hidePanelBtn.addEventListener("click", () => setMinimized(true, { focus: true }));
+showPanelBtn.addEventListener("click", () => setMinimized(false, { focus: true }));
+try {
+  if (localStorage.getItem("liveplot.minimized")) setMinimized(true);
+} catch {}
 
 applyKind(state.kind);
 draw();

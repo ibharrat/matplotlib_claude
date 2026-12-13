@@ -6,7 +6,7 @@ import pytest
 
 from app import app
 from plots import CHARTS
-from plots.theme import PALETTE, SERIES_LINE, SERIES_MARKERS, SERIES_SHAPES
+from plots.theme import PALETTE, SERIES_LINE, SERIES_MARKERS, SERIES_SHAPES, SERIES_SLICES
 
 
 @pytest.fixture
@@ -26,11 +26,12 @@ SAMPLES = {
         {"label": "Pears", "value": "7"},
         {"label": "Plums", "value": "-3"},
     ],
-    "stack": [
-        {"x": "2022", "l0": "900", "l1": "400"},
-        {"x": "2024", "l0": "1000", "l1": ""},  # a blank layer cell counts as 0
-        {"x": "2023", "l0": "950", "l1": "420"},
+    "pie": [
+        {"label": "Rent", "value": "900"},
+        {"label": "Food", "value": "400"},
+        {"label": "Fun", "value": "0"},
     ],
+    "histogram": [{"x": "7"}, {"x": "6.5"}, {"x": "7"}],
 }
 
 
@@ -59,7 +60,7 @@ def test_index_lists_every_chart(client):
 
 
 def test_page_describes_each_charts_table(client):
-    # app.js builds the data table from these specs: each chart's columns, and its layers
+    # app.js builds the data table from these specs: each chart's columns
     page = client.get("/").get_data(as_text=True)
     raw = re.search(r'<script id="chartSpecs" type="application/json">(.*?)</script>', page, re.S)
     specs = {s["key"]: s for s in json.loads(raw.group(1))}
@@ -67,8 +68,7 @@ def test_page_describes_each_charts_table(client):
     assert [c["name"] for c in specs["bar"]["columns"]] == ["Category", "Value"]
     assert specs["bar"]["columns"][0]["type"] == "text"
     assert specs["bar"]["axes"] == ["Category", "Value"]  # starting axis names
-    assert specs["line"]["layers"] is None
-    assert specs["stack"]["layers"]["start"] == 2 and specs["stack"]["axes"] == ["X", "Value"]
+    assert specs["line"]["axes"] == ["X", "Y"]
     # Every column shows an example of what goes in it
     for spec in specs.values():
         assert all(col["hint"].startswith("e.g. ") for col in spec["columns"])
@@ -134,8 +134,8 @@ def test_blank_rows_are_skipped(client):
         ("line", [{"x": "1", "y": "nan"}], "ordinary number"),
         ("bar", [{"label": "Apples", "value": "lots"}], "Value should be a number"),
         ("bar", [{"label": "", "value": "3"}], "needs a value for Category"),
-        ("stack", [{"x": "1", "l0": "", "l1": ""}], "at least one layer"),
-        ("stack", [{"x": "1", "l0": "x"}], "Layer 1 should be a number"),
+        ("pie", [{"label": "Rent", "value": "-5"}], "Row 1: Amount can\u2019t be below 0"),
+        ("histogram", [{"x": "seven"}], "Row 1: Value should be a number"),
     ],
 )
 def test_bad_input_returns_friendly_error(client, kind, rows, message):
@@ -153,13 +153,6 @@ def test_axis_names_label_the_axes(client):
     r = plot(client, xLabel="Month", yLabel="Rainfall")
     svg = r.json["svg"]
     assert ">Month<" in svg and ">Rainfall<" in svg
-
-
-def test_stacked_area_names_its_layers_in_a_legend(client):
-    r = plot(client, "stack", xLabel="Year", layers=["Rent", ""], yLabel="Spending")
-    svg = r.json["svg"]
-    assert ">Year<" in svg and ">Spending<" in svg
-    assert ">Rent<" in svg and ">Layer 2<" in svg  # a blank layer name falls back
 
 
 def test_bars_keep_the_order_typed_with_category_labels(client):
@@ -244,22 +237,50 @@ def test_one_shape_per_row_left_to_right(client, kind):
     assert 'filter="url(#series-paper-' in svg[svg.index(f'id="{SERIES_SHAPES}') - 20 :]
 
 
-def test_stacked_area_draws_one_shape_per_layer(client):
-    svg = plot(client, "stack", layers=["Rent", "Food", "Fun"]).json["svg"]
-    assert len(_shape_paths(svg)) == 3
-    for i in range(3):
-        assert f'<g id="{SERIES_SHAPES}-{i}" filter=' in svg
+def test_chart_specs_say_which_charts_color_each_row_and_have_axes(client):
+    page = client.get("/").get_data(as_text=True)
+    raw = re.search(r'<script id="chartSpecs" type="application/json">(.*?)</script>', page, re.S)
+    specs = {s["key"]: s for s in json.loads(raw.group(1))}
+    assert [k for k, s in specs.items() if s["colorPerRow"]] == ["bar", "pie"]
+    assert [k for k, s in specs.items() if not s["hasAxes"]] == ["pie"]
+    assert specs["histogram"]["axes"] == ["Value", "Count"]
+    # The menu a row's color square opens offers every color
+    assert page.count('class="color-option"') == len(PALETTE)
 
 
-def test_layers_are_capped_at_six(client):
-    r = plot(client, "stack", layers=[f"L{i}" for i in range(9)])
+def _fills(svg, prefix):
+    """The fill color of each tagged series group (bars, slices), in order."""
+    groups = re.findall(rf'<g id="{prefix}-\d+"[^>]*>(.*?)</g>', svg, re.S)
+    return [re.search(r"fill: (#[0-9a-f]{6})", g).group(1) for g in groups]
+
+
+@pytest.mark.parametrize("kind, prefix", [("bar", SERIES_SHAPES), ("pie", SERIES_SLICES)])
+def test_each_row_takes_its_own_color(client, kind, prefix):
+    order = list(PALETTE.values())
+    # By default: the chosen color, then palette order
+    svg = plot(client, kind, color="aqua").json["svg"]
+    start = order.index(PALETTE["aqua"])
+    assert _fills(svg, prefix) == order[start : start + 3]
+    # A color picked for a row wins; an unknown name falls back to the default
+    svg = plot(client, kind, color="aqua", colors=["aqua", "red", "nope"]).json["svg"]
+    assert _fills(svg, prefix) == [PALETTE["aqua"], PALETTE["red"], order[start + 2]]
+
+
+def test_pie_labels_each_slice_with_its_share(client):
+    svg = plot(client, "pie", title="Spending").json["svg"]
+    assert ">Rent  69%<" in svg and ">Food  31%<" in svg and ">Fun  0%<" in svg
+    assert ">Spending<" in svg
+    assert f'<g id="{SERIES_SLICES}-0" filter="url(#series-paper-' in svg
+
+
+def test_pie_of_nothing_asks_for_an_amount(client):
+    r = plot(client, "pie", [{"label": "Rent", "value": "0"}])
     assert r.status_code == 200
-    assert len(_shape_paths(r.json["svg"])) == 6
+    assert "Enter an amount above 0" in r.json["svg"]
 
 
-def test_layers_start_at_the_chosen_color(client):
-    svg = plot(client, "stack", color="aqua", layers=["A", "B"]).json["svg"]
-    colors = list(PALETTE.values())
-    first = colors.index(PALETTE["aqua"])
-    for hex_ in colors[first : first + 2]:
-        assert f"fill: {hex_}" in svg
+def test_histogram_counts_whole_numbers_one_bar_each(client):
+    rows = [{"x": v} for v in ["3", "4", "4", "6"]]
+    svg = plot(client, "histogram", rows, yLabel="Count").json["svg"]
+    assert len(_shape_paths(svg)) == 4  # 3, 4, 5 (empty) and 6
+    assert ">Count<" in svg

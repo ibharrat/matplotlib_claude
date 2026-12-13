@@ -25,41 +25,32 @@ class PlotError(ValueError):
     """Bad user input. The message is shown in the UI."""
 
 
-def parse_rows(chart, rows, layer_names=(), headings=None):
+def parse_rows(chart, rows, headings=None):
     """Turn the page's table rows into the data chart.draw() takes, skipping blank rows.
 
-    rows: [{column key: text}, ...]. layer_names: the headings of the layer columns, for
-    charts with layers; their cells are keyed l0, l1, ... and a blank one counts as 0.
-    Returns {column key: [values], ..., "layers": [(name, [values]), ...]}, where number
-    columns hold floats and text columns strings. Raises PlotError on bad input; its message
+    rows: [{column key: text}, ...]. Returns {column key: [values]}, where number columns hold
+    floats and text columns strings. Raises PlotError on bad input; its message
     names columns by their headings ({column key: heading}), as the user sees them.
     """
     headings = headings or {}
     heading = lambda col: str(headings.get(col.key, "")).strip() or col.name  # noqa: E731
     data = {col.key: [] for col in chart.columns}
-    layer_keys = chart.layers.keys()[: len(layer_names)] if chart.layers else []
-    names = [
-        str(name).strip()[:40] or f"{chart.layers.name} {k + 1}"
-        for k, name in enumerate(layer_names[: len(layer_keys)])
-    ]
-    layer_values = [[] for _ in layer_keys]
     cell = lambda row, key: str(row.get(key, "")).strip()  # noqa: E731
 
     for i, row in enumerate(rows, start=1):
-        if not any(cell(row, key) for key in [*data, *layer_keys]):
+        if not any(cell(row, key) for key in data):
             continue
         for col in chart.columns:
             raw = cell(row, col.key)
             if not raw:
                 raise PlotError(f"Row {i} needs a value for {heading(col)}.")
-            data[col.key].append(raw[:40] if col.type == "text" else _number(raw, i, heading(col)))
-        if layer_keys and not any(cell(row, key) for key in layer_keys):
-            raise PlotError(f"Row {i} needs a value in at least one layer.")
-        for key, name, values in zip(layer_keys, names, layer_values, strict=True):
-            raw = cell(row, key)
-            values.append(_number(raw, i, name) if raw else 0.0)
-
-    data["layers"] = list(zip(names, layer_values, strict=True))
+            if col.type == "text":
+                data[col.key].append(raw[:40])
+                continue
+            value = _number(raw, i, heading(col))
+            if col.nonnegative and value < 0:
+                raise PlotError(f"Row {i}: {heading(col)} can\u2019t be below 0.")
+            data[col.key].append(value)
     return data
 
 
@@ -75,7 +66,7 @@ def _number(raw, row, column):
 
 def count_rows(data):
     """How many rows made it into the chart."""
-    return len(next(iter(data.values()), []))
+    return len(next((v for k, v in data.items() if k != "colors"), []))
 
 
 def parse_size(width, height):
