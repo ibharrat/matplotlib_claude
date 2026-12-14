@@ -732,44 +732,124 @@ function redrawIfResized(delay = 150) {
 }
 new ResizeObserver(() => redrawIfResized()).observe(chartEl);
 
+// The chart as the page shows it: the API request (see CLAUDE.md), for drawing or downloading
+function postChart(url, size, extra = {}) {
+  return fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      kind: state.kind,
+      rows: state.rows.filter(isComplete),
+      colors: state.rows.map((row, i) => [row, i]).filter(([row]) => isComplete(row)).map(([, i]) => rowColor(i)),
+      color: state.color,
+      title: $("#title").value,
+      xLabel: $("#xLabel").value,
+      yLabel: $("#yLabel").value,
+      ...size,
+      ...extra,
+    }),
+  });
+}
+
+function showError(message) {
+  errorEl.textContent = message || "Something went wrong.";
+  errorEl.hidden = false;
+}
+
 async function draw() {
   const id = ++requestId;
   drawnSize = chartSize();
   // Dim the chart only if the server is slow, so quick redraws don't flicker
   const dim = setTimeout(() => chartEl.classList.add("loading"), 250);
   try {
-    const res = await fetch("/api/plot", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        kind: state.kind,
-        rows: state.rows.filter(isComplete),
-        colors: state.rows.map((row, i) => [row, i]).filter(([row]) => isComplete(row)).map(([, i]) => rowColor(i)),
-        color: state.color,
-        title: $("#title").value,
-        xLabel: $("#xLabel").value,
-        yLabel: $("#yLabel").value,
-        ...drawnSize,
-      }),
-    });
+    const res = await postChart("/api/plot", drawnSize);
     const data = await res.json();
     if (id !== requestId) return;
     if (!res.ok) {
-      errorEl.textContent = data.error || "Something went wrong.";
-      errorEl.hidden = false;
+      showError(data.error);
+      setDownloadable(false);
       return;
     }
     errorEl.hidden = true;
     showChart(data.svg);
+    setDownloadable(data.count > 0);
   } catch {
     if (id !== requestId) return;
-    errorEl.textContent = "Couldn't reach the server. Is app.py running?";
-    errorEl.hidden = false;
+    showError("Couldn't reach the server. Is app.py running?");
+    setDownloadable(false);
   } finally {
     clearTimeout(dim);
     if (id === requestId) chartEl.classList.remove("loading");
   }
 }
+
+// ---------- Download ----------
+// The top bar's Download button opens a menu of file formats (PNG, SVG, PDF). The server draws
+// the file at the chart's on-screen shape, and the browser saves it, named after the title.
+// The button is enabled only while the chart shows data.
+const downloadBtn = $("#downloadBtn");
+const downloadMenu = $("#downloadMenu");
+const downloadOptions = [...downloadMenu.querySelectorAll(".download-option")];
+
+function setDownloadable(ok) {
+  downloadBtn.disabled = !ok;
+  downloadBtn.title = ok ? "Save your chart as a file" : "Add some data to download your chart";
+  if (!ok) closeDownloadMenu({ refocus: false });
+}
+
+function openDownloadMenu() {
+  downloadMenu.hidden = false;
+  downloadBtn.setAttribute("aria-expanded", "true");
+  downloadOptions[0].focus();
+}
+
+function closeDownloadMenu({ refocus = true } = {}) {
+  if (downloadMenu.hidden) return;
+  downloadMenu.hidden = true;
+  downloadBtn.setAttribute("aria-expanded", "false");
+  if (refocus) downloadBtn.focus();
+}
+
+async function downloadChart(format) {
+  closeDownloadMenu();
+  try {
+    const res = await postChart("/api/download", chartSize(), { format });
+    if (!res.ok) {
+      showError((await res.json()).error);
+      return;
+    }
+    const name = res.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? `chart.${format}`;
+    const url = URL.createObjectURL(await res.blob());
+    const link = Object.assign(document.createElement("a"), { href: url, download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    showError("Couldn't reach the server to download the chart.");
+  }
+}
+
+downloadBtn.addEventListener("click", () => (downloadMenu.hidden ? openDownloadMenu() : closeDownloadMenu()));
+downloadMenu.addEventListener("click", (e) => {
+  const option = e.target.closest(".download-option");
+  if (option) downloadChart(option.dataset.format);
+});
+// Up/Down move between formats; Esc or Tab closes
+downloadMenu.addEventListener("keydown", (e) => {
+  const at = downloadOptions.indexOf(document.activeElement);
+  const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (step) {
+    e.preventDefault();
+    downloadOptions[(at + step + downloadOptions.length) % downloadOptions.length].focus();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    closeDownloadMenu();
+  } else if (e.key === "Tab") {
+    closeDownloadMenu({ refocus: false });
+  }
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!downloadMenu.contains(e.target) && !downloadBtn.contains(e.target)) closeDownloadMenu({ refocus: false });
+});
 
 // ---------- Minimizing the panel ----------
 // Minimizing rolls the panel up like a window blind: its bottom edge rises until only a short

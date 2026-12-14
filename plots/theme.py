@@ -48,6 +48,8 @@ matplotlib.rcParams.update(
         # Keep every data vertex in the SVG path. The browser animates the line by matching
         # vertices between renders, and simplification would drop collinear ones.
         "path.simplify": False,
+        # Downloaded PDFs embed TrueType fonts, so their text can be selected and edited
+        "pdf.fonttype": 42,
     }
 )
 

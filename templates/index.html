@@ -15,6 +15,24 @@
     <div class="brand"><span class="brand-dot"></span>LivePlot</div>
     <!-- Names the selected chart type; app.js updates it when the type changes -->
     <span id="chartName" class="tag">{{ (charts|first).name }}</span>
+    <!-- Saves the chart as a file; app.js enables it once the chart has data -->
+    <div class="download">
+      <button type="button" id="downloadBtn" class="btn download-btn" aria-haspopup="menu"
+              aria-expanded="false" aria-controls="downloadMenu" disabled
+              title="Add some data to download your chart">
+        <svg class="download-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13.5h10"/>
+        </svg>Download
+      </button>
+      <div id="downloadMenu" class="download-menu" role="menu" aria-label="Download as" hidden>
+        {% for fmt, desc in downloads %}
+        <button type="button" role="menuitem" class="download-option" data-format="{{ fmt }}">
+          <span class="download-format">{{ fmt|upper }}</span>
+          <span class="download-desc">{{ desc }}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
   </header>
 
   <main class="layout" id="layout">

@@ -284,3 +284,58 @@ def test_histogram_counts_whole_numbers_one_bar_each(client):
     svg = plot(client, "histogram", rows, yLabel="Count").json["svg"]
     assert len(_shape_paths(svg)) == 4  # 3, 4, 5 (empty) and 6
     assert ">Count<" in svg
+
+
+# ---------- Download ----------
+
+FILE_STARTS = {"png": b"\x89PNG", "svg": b"<?xml", "pdf": b"%PDF"}
+
+
+def download(client, fmt, kind="line", rows=None, **extra):
+    rows = SAMPLES[kind] if rows is None else rows
+    return client.post("/api/download", json={"kind": kind, "rows": rows, "format": fmt, **extra})
+
+
+@pytest.mark.parametrize("kind", CHARTS)
+@pytest.mark.parametrize("fmt", FILE_STARTS)
+def test_download_every_chart_in_every_format(client, kind, fmt):
+    res = download(client, fmt, kind, title="Sales / 2026", width=900, height=560)
+    assert res.status_code == 200
+    assert res.data.startswith(FILE_STARTS[fmt])
+    assert res.headers["Content-Disposition"] == f'attachment; filename="Sales-2026.{fmt}"'
+
+
+def test_downloaded_png_is_drawn_at_twice_the_on_screen_size(client):
+    res = download(client, "png", width=900, height=560)
+    width, height = int.from_bytes(res.data[16:20]), int.from_bytes(res.data[20:24])
+    assert (width, height) == (1800, 1120)
+
+
+def test_downloaded_svg_keeps_the_shading(client):
+    res = download(client, "svg")
+    assert b'filter="url(#series-paper-' in res.data
+
+
+def test_download_without_a_title_is_named_chart(client):
+    res = download(client, "pdf", title="  ")
+    assert 'filename="chart.pdf"' in res.headers["Content-Disposition"]
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"format": "gif"}, "Choose PNG, SVG or PDF."),
+        ({"format": "png", "rows": []}, "Add some data first"),
+        ({"format": "png", "rows": [{"x": "a", "y": "1"}]}, "should be a number"),
+    ],
+)
+def test_download_errors(client, body, message):
+    res = client.post("/api/download", json={"kind": "line", "rows": POINTS, **body})
+    assert res.status_code == 400
+    assert message in res.get_json()["error"]
+
+
+def test_index_has_download_menu(client):
+    page = client.get("/").get_data(as_text=True)
+    for fmt in FILE_STARTS:
+        assert f'data-format="{fmt}"' in page

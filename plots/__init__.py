@@ -12,7 +12,10 @@ from . import matplotlib_basic  # noqa: E402,F401  (registers charts)
 from .registry import CHARTS  # noqa: E402
 from .theme import PALETTE, SURFACE, draw_empty, shade_series, style_axes  # noqa: E402
 
-__all__ = ["CHARTS", "PALETTE", "PlotError", "count_rows", "parse_rows", "parse_size", "render_svg"]
+__all__ = [
+    "CHARTS", "DOWNLOADS", "PALETTE", "PlotError",
+    "count_rows", "parse_rows", "parse_size", "render_file", "render_svg",
+]  # fmt: skip
 
 # The browser sends the chart area's size in CSS pixels. Treating 100 px as one inch keeps
 # text the same on-screen size whatever the window size (11 pt font ≈ 15 px).
@@ -82,11 +85,13 @@ def parse_size(width, height):
     return w, h
 
 
-def render_svg(kind, data, *, color, title="", x_label="", y_label="", size=DEFAULT_SIZE):
-    """Draw a chart from parse_rows() data and return it as SVG text. size is (width, height)
-    in CSS px."""
+def _figure(kind, data, *, title, x_label, y_label, color, size, margin=None):
+    """Draw a chart from parse_rows() data on a new figure. size is (width, height) in CSS px;
+    margin, in CSS px, is space kept clear around the edges (default: matplotlib's few px)."""
     figsize = (size[0] / PX_PER_INCH, size[1] / PX_PER_INCH)
     fig = Figure(figsize=figsize, facecolor=SURFACE, layout="constrained")
+    if margin is not None:
+        fig.get_layout_engine().set(w_pad=margin / PX_PER_INCH, h_pad=margin / PX_PER_INCH)
     ax = fig.add_subplot()
     # Styled first, so a chart can adjust the theme (a bar chart drops its vertical grid lines)
     style_axes(ax, title=title, x_label=x_label, y_label=y_label)
@@ -94,6 +99,50 @@ def render_svg(kind, data, *, color, title="", x_label="", y_label="", size=DEFA
         CHARTS[kind].draw(ax, data, color)
     else:
         draw_empty(ax)
+    return fig
+
+
+def render_svg(
+    kind, data, *, color, title="", x_label="", y_label="", size=DEFAULT_SIZE, margin=None
+):
+    """Draw a chart from parse_rows() data and return it as SVG text. size is (width, height)
+    in CSS px."""
+    fig = _figure(
+        kind,
+        data,
+        title=title,
+        x_label=x_label,
+        y_label=y_label,
+        color=color,
+        size=size,
+        margin=margin,
+    )
     buf = io.StringIO()
     fig.savefig(buf, format="svg", facecolor=SURFACE)
     return shade_series(buf.getvalue(), color)
+
+
+# File formats a chart can be downloaded in: {format: (MIME type, description for the page)}
+DOWNLOADS = {
+    "png": ("image/png", "Picture for slides, documents and messages"),
+    "svg": ("image/svg+xml", "Stays sharp at any size, for the web"),
+    "pdf": ("application/pdf", "For printing and reports"),
+}
+PNG_SCALE = 2  # PNG pixels per CSS px, so the picture stays sharp on high-density screens
+# On the page the chart panel's padding frames the chart; a file keeps the same space itself
+FILE_MARGIN = 20  # CSS px, = .stage padding in style.css
+
+
+def render_file(fmt, kind, data, *, color, title="", x_label="", y_label="", size=DEFAULT_SIZE):
+    """The chart as a downloadable file in one of DOWNLOADS' formats, as bytes. It is drawn just
+    as on screen, at the same shape. The SVG is the page's own, shading included; PNG and PDF are
+    drawn without the shading, which only an SVG can carry."""
+    labels = {"title": title, "x_label": x_label, "y_label": y_label}
+    args = {**labels, "color": color, "size": size, "margin": FILE_MARGIN}
+    if fmt == "svg":
+        return render_svg(kind, data, **args).encode()
+    fig = _figure(kind, data, **args)
+    buf = io.BytesIO()
+    dpi = PX_PER_INCH * PNG_SCALE if fmt == "png" else PX_PER_INCH
+    fig.savefig(buf, format=fmt, dpi=dpi, facecolor=SURFACE)
+    return buf.getvalue()
